@@ -15,10 +15,14 @@ const SEVERITIES: { id: Alert['severity']; label: string; tone: 'red' | 'amber' 
 const CODE_LABEL: Record<string, string> = {
   'data-quality': 'Chất lượng dữ liệu', 'negative-profit': 'Kênh đang lỗ', 'expense-unmatched': 'Chi phí chưa phân bổ được',
   'stale-drafts': 'Đơn nháp tồn đọng', 'budget-overrun': 'Vượt ngân sách',
+  'threshold-ads': 'Quảng cáo', 'threshold-cogs': 'Giá vốn', 'threshold-ops': 'Vận hành',
+  'threshold-fees': 'Phí sàn', 'threshold-refund': 'Hoàn hàng', 'threshold-margin': 'Biên lợi nhuận',
 }
 
 /** Where the user can fix the problem behind an alert. */
 function target(a: Alert): { to: string; label: string } {
+  if (a.code === 'threshold-cogs') return { to: '/finance/costs', label: 'Xem giá vốn' }
+  if (a.code === 'threshold-ops') return { to: '/finance/expenses', label: 'Xem vận hành' }
   if (a.code === 'expense-unmatched') return { to: '/finance/expenses', label: 'Mở Chi phí' }
   if (a.code === 'stale-drafts') return { to: '/finance/retail', label: 'Mở Bán lẻ' }
   if (a.code === 'budget-overrun') return { to: '/finance/cashbook', label: 'Mở Ngân sách' }
@@ -34,7 +38,8 @@ export default function Alerts() {
   const list = q.data ?? []
   return (
     <>
-      <PageHeader title="Cảnh báo" subtitle={`Các vấn đề dữ liệu và kết quả cần xem trong kỳ ${fmtDate(from)} → ${fmtDate(to)}.`} />
+      <PageHeader title="Cảnh báo tài chính" subtitle={`Các vấn đề dữ liệu và kết quả cần xem trong kỳ ${fmtDate(from)} → ${fmtDate(to)}.`}
+        actions={<Link to="/finance/settings?panel=alerts" className="text-sm font-semibold text-brand-700">Thiết lập ngưỡng ↗</Link>} />
       {q.isLoading && <Spinner />}
       <ErrorBox error={q.error} onRetry={() => q.refetch()} />
       {q.data && list.length === 0 && <Empty>Không có cảnh báo</Empty>}

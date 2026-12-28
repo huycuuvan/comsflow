@@ -1,3 +1,4 @@
+import FinanceSidebar from '../finance/FinanceSidebar'
 import clsx from 'clsx'
 import { useState } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronDown, CornerDownRight, Database, Layers, LayoutDashboard, LayoutGrid, LogOut, Package, Settings, ShoppingCart, Star, Wallet, X, type LucideIcon } from 'lucide-react'
@@ -147,7 +148,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
         </Link>
         <button type="button" className="grid h-10 w-10 place-items-center rounded-lg text-ink-500 hover:bg-muted xl:hidden" onClick={onClose} aria-label="Đóng menu"><X className="h-5 w-5" /></button>
       </div>
-      <nav className="scroll-thin flex-1 overflow-y-auto px-3 py-4">{appNav || portalNav}</nav>
+      <nav className="scroll-thin flex-1 overflow-y-auto px-3 py-4">{app === 'finance' && !linked && !onSettings ? <FinanceSidebar onClose={onClose} /> : appNav || portalNav}</nav>
       <div className="border-t border-ink-100 p-3">
         <div className="flex items-center gap-2.5 px-1">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-100 text-sm font-semibold text-brand-800" aria-hidden>{initialOf(me)}</span>

@@ -44,6 +44,7 @@ def create_snapshot(body: SnapshotIn, ctx: Ctx = Depends(finance_ctx), db: Sessi
     a, b = _period(body.date_from, body.date_to)
     chans = None if body.channel == "all" else [body.channel]
     ov = finance.overview(db, ctx.workspace_id, a, b, chans)
+    finance.hide_incomplete_totals(ov)
     reports = {k: slim(v, 200) for k, v in ov["reports"].items()}
     provisional = not ov["all_ready"]
     data = {"channels": ov["channels"], "total": ov["total"], "expense_allocation": ov["expense_allocation"], "reports": reports,

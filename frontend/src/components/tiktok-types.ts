@@ -7,7 +7,7 @@ export interface TiktokDay {
   taxFeeBase: number; taxExtra: number; taxDeduction: number
   cogs: number; cogsAfter: number; shirts: number; orderCount?: number
   ops: number; refundLoss: number
-  profitPre: number; profitAfter: number; profitAfterReserve: number
+  profitPre: number | null; profitAfter: number | null; profitAfterReserve: number | null
 }
 
 export interface TiktokTotal {
@@ -16,7 +16,7 @@ export interface TiktokTotal {
   taxFeeBase: number; taxExtra: number; taxDeduction: number
   cogs: number; cogsAfter: number; shirts: number; orders: number
   ops: number; refundLoss: number
-  profitPre: number; profitAfter: number; profitAfterReserve: number
+  profitPre: number | null; profitAfter: number | null; profitAfterReserve: number | null
 }
 
 export interface TiktokAuditRow {
@@ -42,7 +42,7 @@ export interface TiktokReport {
   audit: TiktokAuditRow[]
   ads: TiktokAds
   missing_days: string[]
-  quality: { ready: boolean; missing_days: number; ads_missing: boolean; cost_warnings: number }
+  quality: { ready: boolean; missing_days: number; ads_missing: boolean; missing_ads_days: string[]; cost_warnings: number }
   diagnostics?: Record<string, number>
 }
 
@@ -62,5 +62,5 @@ export interface TiktokSettings {
 }
 
 export const ADS_SOURCE_LABEL: Record<string, string> = {
-  imported: 'File ADS (VIDEO + LIVE)', video: 'Chỉ ADS VIDEO', live: 'Chỉ ADS LIVE', manual: 'Nhập tay tổng ADS',
+  auto: 'Tự nhận nguồn đã có', imported: 'Đủ cả VIDEO và LIVE', video: 'Chỉ ADS VIDEO', live: 'Chỉ ADS LIVE', manual: 'Nhập tay tổng ADS',
 }

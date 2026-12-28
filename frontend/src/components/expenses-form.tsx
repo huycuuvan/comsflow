@@ -1,11 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { ApiError, post, put } from '../lib/api'
-import { fmtNum, fmtVnd } from '../lib/format'
-import { Button, ErrorBox, Field, Modal, Notice, problemOf } from './ui'
+import { usePeriodState } from '../context/PeriodContext'
+import { fmtDate, fmtNum, fmtVnd } from '../lib/format'
+import { Button, ErrorBox, Field, Drawer, Notice, problemOf } from './ui'
 import {
   BASIS_LABEL, blankExpense, CHANNEL_KEYS, CHANNEL_NAME, activeShareChannels, fromExpense, netAmount, shareTotal, toBody, validateExpense,
-  type AllocationBasis, type ChannelKey, type Driver, type Expense, type ExpenseForm as FormState, type ExpenseKind, type ExpenseStatus,
+  type AllocationBasis, type ChannelKey, type Driver, type Expense, type ExpenseForm as FormState, type ExpenseKind, type ExpenseStatus, type ExpensePreview,
 } from './expenses-model'
 
 const dec = (s: string) => {
@@ -37,6 +38,18 @@ export function ExpenseFormModal({ expense, defaultKind, onClose, onSaved }:
   const vatRate = toN(form.vat_rate)
   const counted = netAmount(amountNum, vatRate, form.vat_included, form.deduct_vat)
 
+  const { from, to } = usePeriodState()
+  const preview = useMutation({
+    mutationFn: (draft: FormState) => post<ExpensePreview>('/expenses/preview',
+      toBody({ ...draft, allocation_basis: basisValue }, 'draft', null), { date_from: from, date_to: to, expense_id: base?.id }),
+  })
+  const estimate = preview.variables === form ? preview.data : undefined
+  const inspect = () => {
+    const errs = validateExpense({ ...form, allocation_basis: basisValue })
+    setProblems(errs)
+    if (!errs.length) preview.mutate(form)
+  }
+
   const save = useMutation({
     mutationFn: (status: ExpenseStatus) => {
       const body = toBody({ ...form, allocation_basis: basisValue }, status, base ? base.version : null)
@@ -66,11 +79,12 @@ export function ExpenseFormModal({ expense, defaultKind, onClose, onSaved }:
   const curStatus = base?.status ?? 'draft'
 
   return (
-    <Modal
+    <Drawer
       open wide title={editing ? `Sửa khoản chi: ${base.name}` : form.kind === 'fixed' ? 'Thêm định phí' : 'Thêm biến phí'} onClose={onClose}
+      subtitle="Kiểm tra số tiền và cách chia theo kênh trước khi duyệt."
       footer={(
         <>
-          <Button variant="ghost" onClick={onClose}>Đóng</Button>
+          <Button variant="ghost" size="sm" onClick={onClose}>Đóng</Button>
           <Button variant="secondary" loading={save.isPending && save.variables === 'draft'} disabled={save.isPending} onClick={() => submit('draft')}>
             {curStatus === 'approved' ? 'Lưu và chuyển về Nháp' : 'Lưu nháp'}
           </Button>
@@ -102,6 +116,7 @@ export function ExpenseFormModal({ expense, defaultKind, onClose, onSaved }:
         )}
 
         <section className="grid gap-3 sm:grid-cols-3" aria-label="Thông tin khoản chi">
+          <h3 className="text-sm font-bold text-teal-800 sm:col-span-3">01 · Thông tin khoản chi</h3>
           <Field error={problemOf(problems, 'tên khoản chi')} label="Tên khoản chi *" className="sm:col-span-3"><input value={form.name} maxLength={200} onChange={(e) => set('name', e.target.value)} autoComplete="off" /></Field>
           <Field label="Nhóm chi phí">
             <input list={`${listId}-cat`} value={form.category} onChange={(e) => set('category', e.target.value)} placeholder="Nhân sự, mặt bằng…" />
@@ -113,6 +128,7 @@ export function ExpenseFormModal({ expense, defaultKind, onClose, onSaved }:
 
         {form.kind === 'fixed' ? (
           <section className="space-y-3" aria-label="Định phí">
+            <h3 className="text-sm font-bold text-teal-800">02 · Kỳ chi và phân bổ</h3>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field error={problemOf(problems, 'ngày bắt đầu.')} label="Từ ngày *"><input type="date" value={form.period_start} onChange={(e) => set('period_start', e.target.value)} /></Field>
               <Field error={problemOf(problems, 'ngày kết thúc kỳ') ?? problemOf(problems, 'Ngày kết thúc phải')} label={basisValue === 'once' ? 'Đến ngày' : 'Đến ngày *'} hint={basisValue === 'once' ? 'Có thể bỏ trống khi ghi nhận một lần.' : 'Bắt buộc với cách chia theo ngày / GMV / đơn / áo. Một ngày: chọn trùng ngày bắt đầu.'}><input type="date" value={form.period_end} min={form.period_start} onChange={(e) => set('period_end', e.target.value)} /></Field>
@@ -159,6 +175,7 @@ export function ExpenseFormModal({ expense, defaultKind, onClose, onSaved }:
           </section>
         ) : (
           <section className="space-y-3" aria-label="Biến phí">
+            <h3 className="text-sm font-bold text-teal-800">02 · Cách tính theo doanh số hoặc đơn</h3>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Tính theo">
                 <select value={form.driver} onChange={(e) => set('driver', e.target.value as Driver)}>
@@ -192,11 +209,28 @@ export function ExpenseFormModal({ expense, defaultKind, onClose, onSaved }:
             VAT chỉ được tách khỏi chi phí khi <strong>số tiền đã gồm VAT</strong> VÀ <strong>được khấu trừ</strong>. Hệ thống không tự cộng thêm VAT. Ví dụ: 22.000 đã gồm VAT 10% và được khấu trừ → chi phí vào P&L là 20.000; nếu không khấu trừ vẫn tính 22.000.
           </p>
           {form.kind === 'fixed' && amountNum > 0 && (
-            <p className="num mt-2 text-sm" aria-live="polite">Chi phí tính vào P&L: <strong>{fmtVnd(counted)}</strong>{counted !== amountNum && <span className="text-ink-500"> (đã tách VAT {fmtNum(amountNum - counted)})</span>}</p>
+            <p className="num mt-2 text-sm" aria-live="polite">Giá trị cả kỳ chi sau VAT <strong>{fmtVnd(counted)}</strong>{counted !== amountNum && <span className="text-ink-500"> (đã tách VAT {fmtNum(amountNum - counted)})</span>}</p>
           )}
           {form.kind === 'variable' && <p className="mt-2 text-xs text-ink-500">Với biến phí, VAT được xử lý trên số phí tính ra của từng ngày / từng đơn.</p>}
         </fieldset>
+        <section className="space-y-3 rounded-xl bg-teal-50 p-4 text-sm text-teal-950">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><h3 className="font-semibold">03 · Dự kiến nếu duyệt</h3>
+              <p className="text-xs">{fmtDate(from)} – {fmtDate(to)} · Chưa lưu</p></div>
+            <Button variant="secondary" size="sm" loading={preview.isPending} onClick={inspect}>Xem trước phân bổ</Button>
+          </div>
+          {preview.variables === form && <ErrorBox error={preview.error} />}
+          {problems.length > 0 && <p className="text-rose-700">{problems[0]}</p>}
+          {estimate?.duplicate && <Notice tone="warning">Đã có khoản cùng tên, cách tính và phạm vi áp dụng. Kiểm tra trước khi lưu để tránh tính trùng.</Notice>}
+          {estimate && (!estimate.inPeriod ? <p>Khoản này nằm ngoài kỳ đang xem.</p> : <>
+            {estimate.lines.map(l => <div key={l.channel} className="flex items-center justify-between gap-2 border-t border-teal-100 pt-2">
+              <div>{CHANNEL_NAME[l.channel]}{l.reason && <p className="text-xs text-orange-800">{l.reason}</p>}</div>
+              <b>{fmtVnd(l.amount)}</b>
+            </div>)}
+            <div className="flex justify-between gap-2 font-bold">Tạm tính trong kỳ<span>{fmtVnd(estimate.lines.every(l => l.amount == null) ? null : estimate.total)}</span></div>
+          </>)}
+        </section>
       </div>
-    </Modal>
+    </Drawer>
   )
 }

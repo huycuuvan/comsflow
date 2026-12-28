@@ -171,3 +171,63 @@ export function toBody(f: ExpenseForm, status: ExpenseStatus, version: number | 
 
 /** Body to re-save an existing expense unchanged except for its status (approve / un-approve). */
 export function statusBody(e: Expense, status: ExpenseStatus) { return toBody(fromExpense(e), status, e.version) }
+
+export type ExpenseScope = 'all' | ChannelKey
+export type ExpenseTab = 'summary' | ExpenseKind | 'allocation' | 'control'
+export type Posting = {
+  channel: ChannelKey; amount: number; previous: number | null; reason: string
+  share?: number; base?: number; daily: Record<string, number>
+}
+export type TrackedExpense = Expense & { lines: Posting[]; prior: number | null; duplicate: boolean; inPeriod: boolean }
+export type ExpenseBudget = {
+  name: string; scope: ExpenseScope; type: 'category' | ExpenseKind
+  budget: number; spent: number | null; partial: boolean; direct: number
+}
+export type ExpenseReport = {
+  items: TrackedExpense[]
+  series: ({ date: string } & Record<ChannelKey, { gmv: number | null; orders: number | null }>)[]
+  previous: Record<ChannelKey, number>; previousFrom: string | null; previousTo: string | null
+  previousMissing: ExpenseScope[]; total: number
+  budget: { month: string; through: string | null; groups: ExpenseBudget[] } | null
+}
+export type ExpensePreview = {
+  total: number; duplicate: boolean; inPeriod: boolean; lines: { channel: ChannelKey; amount: number | null; reason: string }[]
+}
+export type ExpenseRow = TrackedExpense & { amountInView: number; priorInView: number | null; pending: boolean }
+export type ExpenseSelection = { title: string; rows: ExpenseRow[]; day?: string; channel?: ChannelKey }
+export type ExpenseActions = {
+  edit: (e: Expense) => void; toggle: (e: Expense) => void; remove: (e: Expense) => void; busy: boolean
+}
+export type ExpensePanel = {
+  data: ExpenseReport; rows: ExpenseRow[]; scope: ExpenseScope; inspect: (detail: ExpenseSelection) => void
+}
+export const expenseChannels = (scope: ExpenseScope) => scope === 'all' ? CHANNEL_KEYS : [scope]
+export const expenseCategory = (e: Expense) => e.category || 'Chưa phân nhóm'
+export const kindLabel = (kind: ExpenseKind) => kind === 'fixed' ? 'Định phí' : 'Biến phí'
+export const scopeLabel = (scope: ExpenseScope) => scope === 'all' ? 'Tất cả kênh' : CHANNEL_NAME[scope]
+export const totalRows = (rows: ExpenseRow[]) => rows.reduce((sum, item) => sum + item.amountInView, 0)
+
+export function scopeRows(items: TrackedExpense[], scope: ExpenseScope): ExpenseRow[] {
+  return items.flatMap(item => {
+    const lines = item.lines.filter(l => scope === 'all' || l.channel === scope)
+    if (scope !== 'all' && !lines.length) {
+      const applies = item.kind === 'variable'
+        ? item.channels?.length ? item.channels.includes(scope) : item.channel === scope || (item.channel === 'all' && scope !== 'retail')
+        : item.allocation_shares ? !!item.allocation_shares[scope] : item.channel === scope || (item.channel === 'all' && scope !== 'retail')
+      if (!applies) return []
+    }
+    return [{ ...item, lines, pending: lines.some(l => !!l.reason),
+      amountInView: lines.reduce((n, l) => n + l.amount, 0),
+      priorInView: scope === 'all' ? item.prior : lines[0]?.previous ?? null }]
+  })
+}
+
+export function expenseAlerts(rows: ExpenseRow[]) {
+  return [
+    { name: 'Chờ duyệt', note: 'Khoản nháp chưa trừ vào lợi nhuận.', rows: rows.filter(e => e.status === 'draft') },
+    { name: 'Thiếu căn cứ phân bổ', note: 'Mở khoản chi để xem kênh và nguồn còn thiếu.', rows: rows.filter(e => e.pending) },
+    { name: 'Có thể trùng', note: 'Trùng tên, cách tính và phạm vi áp dụng. Kiểm tra trước khi duyệt.', rows: rows.filter(e => e.duplicate) },
+    { name: 'Tăng từ 20%', note: 'So với kỳ liền trước cùng số ngày, chỉ xét khoản có đủ căn cứ ở cả hai kỳ.',
+      rows: rows.filter(e => !e.pending && e.priorInView != null && e.priorInView > 0 && e.amountInView >= e.priorInView * 1.2) },
+  ]
+}

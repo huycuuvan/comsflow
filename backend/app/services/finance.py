@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -15,12 +15,13 @@ from ..engines import expenses as exp
 from ..engines import retail as retail_engine
 from ..engines import shopee as shopee_engine
 from ..engines import tiktok as tiktok_engine
+from ..engines import tiktok_costs, tiktok_product
 from ..engines.common import date_range
 from ..engines.variant_cost import make_cost_map, make_resolver
 
 DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
     "tiktok": {"returnRate": 5, "opsRate": 0, "adsVat": 0, "adsTotal": 0, "allocation": "gmv", "taxPolicyScope": "auto",
-               "feeVatMode": "included", "taxTreatment": "settlement", "adsSource": "imported"},
+               "feeVatMode": "included", "taxTreatment": "settlement", "adsSource": "auto"},
     "shopee": {"returnRate": 5, "agencyRate": 0, "agencyBase": "net-sales", "returnCostRecovery": 100, "adsVatRate": 0},
     "shared": {"tiktokExpenseShare": 50},
 }
@@ -64,60 +65,144 @@ def tiktok_ads_pool(db: Session, ws: uuid.UUID, d_from: str, d_to: str, source: 
     """Imported VIDEO / LIVE spend prorated to the viewed period; or the manual total."""
     if source == "manual":
         return {"pool": None, "covered_days": [], "periods": [], "source": "manual"}
-    kinds = {"imported": ["campaignRows", "tiktokLiveRows"], "video": ["campaignRows"], "live": ["tiktokLiveRows"]}.get(source, [])
+    streams = {"video": "campaignRows", "live": "tiktokLiveRows"}
     pool, periods, covered = 0.0, [], set()
     view = set(date_range(d_from, d_to))
-    for kind in kinds:
+    sources = {}
+    for name, kind in streams.items():
+        if source not in ("auto", "imported", name):
+            continue
+        stream_days = set()
+        known = False
         for r in _facts(db, ws, kind):
             p = r.payload
             ps, pe, spend = p.get("periodStart"), p.get("periodEnd"), float(p.get("spend") or 0)
-            if not ps or not pe:
+            if not ps or not pe or p.get("spend") in (None, ""):
                 continue
+            known = True
             days = date_range(ps, pe)
             ov = [d for d in days if d in view]
             if not ov or not days:
                 continue
             pool += spend * len(ov) / len(days)
-            covered.update(ov)
+            stream_days.update(ov)
             periods.append({"kind": kind, "from": ps, "to": pe, "spend": spend, "prorated": len(ov) < len(days)})
-    return {"pool": pool, "covered_days": sorted(covered), "periods": periods, "source": source}
+        # Explicit VIDEO + LIVE always requires both, even if one has never been loaded.
+        if source != "auto" or known:
+            sources[name] = stream_days
+    if sources:
+        covered = set.intersection(*sources.values())
+    return {"pool": pool, "covered_days": sorted(covered), "periods": periods, "source": source,
+            "stream_days": {name: sorted(days) for name, days in sources.items()}}
 
 
 # ---------------------------------------------------------------- per-channel reports
 
-def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: dict | None = None, resolver=None) -> dict:
+def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: dict | None = None, resolver=None, *,
+                  automatic_only: bool = False, fee_detail: bool = False) -> dict:
     s = settings or get_settings(db, ws)
     a = tiktok_assumptions(s)
-    rows = _facts(db, ws, "tiktokRows", d_from, d_to)
     resolver = resolver or build_resolver(db, ws)
-    payloads = [r.payload for r in rows]
-    headers = sorted({k for p in payloads for k in p.keys()})
-    sheet = [headers] + [[p.get(h) for h in headers] for p in payloads] if payloads else []
-    parsed = tiktok_engine.parse_rows(sheet, resolver) if sheet else {"dates": [], "detail": [], "warnings": [], "audit": [], "diagnostics": {}}
-    manual = [{"date": r.date.isoformat(), "enabled": r.enabled, "gmv": float(r.gmv), "settle": float(r.settle), "cogs": float(r.cogs),
+    parsed = None
+    if automatic_only and fee_detail:
+        from . import finance_tiktok_sync
+        parsed = finance_tiktok_sync.dashboard(db, ws, d_from, d_to, resolver, a)
+    if parsed is None:
+        rows = _facts(db, ws, "tiktokRows", d_from, d_to)
+        payloads = [tiktok_costs.operating_payload(r.payload) for r in rows]
+        headers = sorted({k for p in payloads for k in p.keys()})
+        sheet = [headers] + [[p.get(h) for h in headers] for p in payloads] if payloads else []
+        parsed = tiktok_engine.parse_rows(sheet, resolver) if sheet else {"dates": [], "detail": [], "warnings": [], "audit": [], "diagnostics": {}}
+    else:
+        # Net values already include actual refunds and the reserve on pending orders only.
+        a = {**a, "returnRate": 0}
+    manual = [] if automatic_only else [{"date": r.date.isoformat(), "enabled": r.enabled, "gmv": float(r.gmv), "settle": float(r.settle), "cogs": float(r.cogs),
                "ads": float(r.ads), "shirts": r.shirts, "orders": r.orders, "fee_base": float(r.fee_base),
                "ads_in_file_total": float(r.ads_in_file_total), "source_note": r.source_note}
               for r in db.scalars(select(m.ManualPnlDay).where(m.ManualPnlDay.workspace_id == ws, m.ManualPnlDay.channel == "tiktok",
                                                                 m.ManualPnlDay.date >= date.fromisoformat(d_from),
                                                                 m.ManualPnlDay.date <= date.fromisoformat(d_to)))]
-    pool_info = tiktok_ads_pool(db, ws, d_from, d_to, s["tiktok"].get("adsSource", "imported"))
+    pool_info = tiktok_ads_pool(db, ws, d_from, d_to, s["tiktok"].get("adsSource", "auto"))
+    if automatic_only and pool_info["source"] == "manual":
+        a = {**a, "adsTotal": 0}
     if pool_info["pool"] is not None:
         a = {**a, "adsTotal": pool_info["pool"]}
     res = tiktok_engine.calc_pnl([d for d in parsed["dates"] if d_from <= d["date"] <= d_to], a, manual_days=manual)
     # days after today cannot have data yet, so they are not "missing"
-    view_days = [d for d in date_range(d_from, d_to) if d <= date.today().isoformat()]
+    today = datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+    view_days = date_range(d_from, min(d_to, today))
     data_days = {d["date"] for d in res["daily"]}
     missing_days = [d for d in view_days if d not in data_days]
     warnings = [w["reason"] for w in parsed["warnings"][:50]] + res["warnings"]
-    ads_missing = bool(view_days) and pool_info["source"] != "manual" and not pool_info["periods"]
+    required = set(view_days) - set(res["manualDays"])
+    missing_ads_days = sorted(required - set(pool_info["covered_days"]))
+    if not automatic_only and pool_info["source"] == "manual":
+        missing_ads_days = []
+    unallocated = automatic_only and round(res["total"]["adsRaw"]) != round(pool_info["pool"] or 0)
+    ads_missing = bool(missing_ads_days or unallocated)
+    streams = pool_info.get("stream_days", {})
+    gaps = {name.upper(): sorted(required - set(days)) for name, days in streams.items() if required - set(days)}
+    if required and pool_info["source"] == "auto" and len(streams) == 1:
+        present = next(iter(streams))
+        other = "LIVE" if present == "video" else "VIDEO"
+        warnings.insert(0, f"ADS tự động chỉ có {present.upper()}. Chưa xác nhận chi phí {other}. "
+                        "Lợi nhuận là tạm tính. Kiểm tra nguồn ADS trong Cài đặt tài chính.")
     if ads_missing:
-        warnings.append("Chưa có báo cáo ADS (VIDEO/LIVE) cho kỳ này: lợi nhuận chưa trừ đủ quảng cáo.")
+        if pool_info["source"] == "manual":
+            reason = "Đang chọn ADS nhập tay. Hãy chọn nguồn VIDEO hoặc LIVE để tính báo cáo tự động."
+        elif missing_ads_days:
+            detail = ", ".join(f"{name} thiếu {len(days)} ngày" for name, days in gaps.items())
+            reason = f"Thiếu ADS {len(missing_ads_days)}/{len(required)} ngày trong kỳ." + (f" {detail}." if detail else "")
+        else:
+            reason = "Chưa phân bổ hết chi phí ADS theo doanh thu."
+        warnings.insert(0, reason + " Chưa đủ dữ liệu tính lợi nhuận.")
     if missing_days:
-        warnings.append(f"Thiếu dữ liệu {len(missing_days)} ngày trong kỳ (nhập file hoặc bù ngày thủ công).")
-    return {"channel": "tiktok", "from": d_from, "to": d_to, **res, "diagnostics": parsed.get("diagnostics", {}),
+        warnings.append(f"Chưa đồng bộ đủ dữ liệu TikTok trong kỳ, còn thiếu {len(missing_days)} ngày.")
+    report = {"channel": "tiktok", "from": d_from, "to": d_to, **res, "diagnostics": parsed.get("diagnostics", {}),
             "audit": parsed.get("audit", []), "ads": pool_info, "missing_days": missing_days, "warnings": warnings,
             "quality": {"ready": not warnings, "missing_days": len(missing_days), "ads_missing": ads_missing,
+                        "missing_ads_days": missing_ads_days, "missing_ads_by_source": gaps,
                         "cost_warnings": len(parsed["warnings"])}}
+    # Only the standalone TikTok screen needs the product drill-down. Do not embed orders in overview snapshots.
+    if fee_detail:
+        if "api" in parsed:
+            report["api"] = parsed["api"]
+            report["feeLedger"] = parsed["ledger"]
+            warnings[:0] = parsed["api"]["issues"]
+            if required and pool_info["source"] == "auto" and len(streams) == 1:
+                report["quality"]["ads_missing"] = True
+        else:
+            report["feeLedger"] = list(tiktok_costs.fee_ledger((r.payload for r in rows), 1 - a["returnRate"]))
+        if any(line["needsReview"] for line in report["feeLedger"]):
+            report["quality"]["ready"] = False
+            warnings.insert(0, "Có phí hoặc điều chỉnh chưa xác định. Kiểm tra mục Phân tích chi phí và quyết toán trước khi chốt.")
+    if settings is None:
+        reports = {"tiktok": report, "shopee": shopee_report(db, ws, d_from, d_to, s, resolver),
+                   "retail": retail_report(db, ws, d_from, d_to)}
+        allocation = expense_allocation(db, ws, d_from, d_to, reports, s)
+        analysis = tiktok_product.analyze(parsed["detail"], report, allocation)
+        report["productAnalysis"] = analysis
+        if "api" in parsed:
+            if analysis["pending"]:
+                warnings.append("Chưa phân bổ đủ chi phí vận hành.")
+            report["quality"]["ready"] = not warnings and analysis["ready"]
+            from ..engines import finance_alerts
+            from . import finance_settings
+            channel = channel_summary("tiktok", report, allocation["by_channel"]["tiktok"])
+            overview_data = {"from": d_from, "to": d_to, "channels": [channel], "reports": reports,
+                             "expense_allocation": allocation}
+            notices = finance_alerts.alerts(overview_data, finance_settings.rules(db, ws), date.fromisoformat(today))
+            report["api"]["alerts"] = [n for n in notices if report["quality"]["ready"] or
+                                       n["code"] not in ("threshold-margin", "threshold-fees")]
+            if not report["quality"]["ready"]:
+                analysis["ready"] = False
+                for entry in analysis["trend"] + analysis["products"]:
+                    entry["profit"] = None
+                for entry in [report["total"], *report["daily"]]:
+                    for key in entry:
+                        if key.startswith("profit") or key == "avgProfit":
+                            entry[key] = None
+    return report
 
 
 def shopee_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: dict | None = None, resolver=None) -> dict:
@@ -269,7 +354,7 @@ def channel_summary(channel: str, rep: dict, extra: float) -> dict:
         t = rep["total"]
         base = t["profitAfter"]
         return {"channel": channel, "revenue_label": "GMV", "gmv": t["gmv"], "settle": t["settle"], "cogs": t["cogsAfter"],
-                "ads": t["adsActual"], "fees": t["gmv"] - t["settle"], "other_direct": t["ops"] + t["taxDeduction"],
+                "ads": t["adsActual"], "fees": t["gmvAfter"] - t["settleAfter"], "other_direct": t["ops"] + t["taxDeduction"],
                 "orders": t.get("orders", 0), "shirts": t["shirts"], "profit_base": base, "additional_expense": extra,
                 "profit": base - extra, "ready": rep["quality"]["ready"], "warnings": rep["warnings"][:5]}
     if channel == "shopee":
@@ -285,20 +370,35 @@ def channel_summary(channel: str, rep: dict, extra: float) -> dict:
             "additional_expense": extra, "profit": base - extra, "ready": rep["quality"]["ready"], "warnings": rep["warnings"]}
 
 
+def hide_incomplete_totals(overview: dict) -> None:
+    """Only at the presentation/snapshot boundary. Engines still need numeric source amounts."""
+    for channel in overview["channels"]:
+        if channel["ads_incomplete"]:
+            for row in (channel, overview["total"]):
+                row.update(ads=None, profit=None, profit_base=None)
+
+
 def overview(db: Session, ws: uuid.UUID, d_from: str, d_to: str, channels: list[str] | None = None) -> dict:
     settings = get_settings(db, ws)
     resolver = build_resolver(db, ws)
     want = [c for c in (channels or list(CHANNELS)) if c in CHANNELS]
     reports: dict[str, dict] = {}
     if "tiktok" in want:
-        reports["tiktok"] = tiktok_report(db, ws, d_from, d_to, settings, resolver)
+        reports["tiktok"] = tiktok_report(db, ws, d_from, d_to, settings, resolver, automatic_only=True)
     if "shopee" in want:
         reports["shopee"] = shopee_report(db, ws, d_from, d_to, settings, resolver)
     if "retail" in want:
         reports["retail"] = retail_report(db, ws, d_from, d_to)
     alloc = expense_allocation(db, ws, d_from, d_to, reports, settings)
     summaries = [channel_summary(c, reports[c], alloc["by_channel"].get(c, 0.0)) for c in want]
-    tot = {k: sum(s[k] for s in summaries) for k in ("gmv", "cogs", "ads", "fees", "other_direct", "orders", "profit_base",
+    for summary in summaries:
+        channel = summary["channel"]
+        report = reports[channel]
+        t = report.get("total", {})
+        summary["net"] = t["gmvAfter"] if channel == "tiktok" else summary["gmv"] - t.get("returnReserve", 0)
+        summary["ads_incomplete"] = bool(report["daily"]) and (
+            report["quality"].get("ads_missing", False) or not report["quality"].get("adsComplete", True))
+    tot = {k: sum(s[k] for s in summaries) for k in ("gmv", "net", "cogs", "ads", "fees", "other_direct", "orders", "profit_base",
                                                        "additional_expense", "profit")}
     return {"from": d_from, "to": d_to, "channels": summaries, "total": tot, "expense_allocation": alloc,
             "all_ready": all(s["ready"] for s in summaries), "reports": reports}

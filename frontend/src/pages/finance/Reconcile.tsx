@@ -38,11 +38,7 @@ export default function ReconcilePage() {
           <b>{r?.note ?? 'P&L tạm tính và P&L nhập tay không phải bằng chứng tiền đã về; chỉ payout/ngân hàng thực tế mới xác nhận.'}</b>
         </Notice>
         <Card title="Cách đối soát">
-          <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-700">
-            <li>Vào <Link to="/finance/imports" className="font-medium text-brand-600 underline">Trung tâm dữ liệu</Link>, nhập file <b>Đối soát - Rút tiền (payout)</b> và chọn kênh nguồn TikTok hoặc Shopee.</li>
-            <li>Nhập thêm file <b>Đối soát - Sao kê ngân hàng</b> (và, nếu có, <b>Giao dịch quyết toán</b>).</li>
-            <li>Quay lại đây: khoản payout được ghép với dòng sao kê có <b>cùng số tiền</b> và chênh lệch không quá <b>3 ngày</b>.</li>
-          </ol>
+          <p className="text-sm">Ghép từng khoản rút tiền với dòng sao kê có cùng số tiền và chênh lệch không quá 3 ngày.</p>
         </Card>
         <div className="max-w-xs">
           <Field label="Kênh payout">
@@ -51,7 +47,7 @@ export default function ReconcilePage() {
         </div>
         {q.isLoading && <Spinner />}
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
-        {r && noData && <Empty>Chưa có dữ liệu payout hoặc sao kê cho {fmtDate(from)} → {fmtDate(to)}. <Link to="/finance/imports" className="font-medium text-brand-600 underline">Nhập file đối soát</Link>.</Empty>}
+        {r && noData && <Empty>Chưa có dữ liệu payout hoặc sao kê cho {fmtDate(from)} → {fmtDate(to)}. <Link to="/finance/imports" className="font-medium text-brand-600 underline">Kiểm tra nguồn dữ liệu</Link>.</Empty>}
         {r && !noData && (
           <>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">

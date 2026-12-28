@@ -1,9 +1,10 @@
 """Master data: unit costs, cost structures (sale units) and workspace settings."""
 from __future__ import annotations
 
-from typing import Any
+from base64 import b64encode
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,7 +13,9 @@ from .. import models as m
 from ..core.db import get_db
 from ..core.deps import Ctx, audit, finance_ctx
 from ..engines.variant_cost import resolve, validate_structure
-from ..services import finance
+from ..engines import cogs_analysis, finance_alerts
+from ..services import finance, finance_cogs, finance_settings
+from .pnl import _period
 
 router = APIRouter(tags=["master-data"])
 
@@ -23,6 +26,55 @@ class UnitCostIn(BaseModel):
     key: str = Field(min_length=1, max_length=100)
     cost: int = Field(ge=0, le=100_000_000)
     note: str = ""
+
+
+class PriceChange(UnitCostIn):
+    row: int
+    previous: UnitCostIn | None
+    structured: bool
+
+
+class PriceBatch(BaseModel):
+    changes: list[PriceChange] = Field(min_length=1, max_length=cogs_analysis.MAX_ROWS)
+
+
+@router.get("/costs/analysis")
+def cost_report(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_cogs.report(db, ctx.workspace_id, *_period(date_from, date_to))
+
+
+@router.get("/costs/template")
+def cost_template(ctx: Ctx = Depends(finance_ctx)):
+    return {"file": b64encode(cogs_analysis.template()).decode("ascii")}
+
+
+@router.post("/costs/preview")
+def preview_price(body: UnitCostIn, date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx),
+                  db: Session = Depends(get_db)):
+    return finance_cogs.preview(db, ctx.workspace_id, [{"row": 1, **body.model_dump()}], *_period(date_from, date_to))
+
+
+@router.post("/costs/import/preview")
+def preview_prices(file: UploadFile, date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx),
+                   db: Session = Depends(get_db)):
+    start, end = _period(date_from, date_to)
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(422, "Chỉ nhận file Excel .xlsx theo mẫu giá vốn.")
+    content = file.file.read(4_194_305)
+    if len(content) > 4_194_304:
+        raise HTTPException(413, "File vượt quá 4 MB. Hãy tách thành nhiều file.")
+    try:
+        records = cogs_analysis.read_sheet(content)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(422, "Không đọc được dữ liệu. Hãy kiểm tra file Excel.") from exc
+    return finance_cogs.preview(db, ctx.workspace_id, records, start, end, sheet=True)
+
+
+@router.post("/costs/import/commit")
+def save_prices(body: PriceBatch, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_cogs.commit(db, ctx, [c.model_dump() for c in body.changes])
 
 
 @router.get("/costs/unit")
@@ -121,7 +173,7 @@ def resolve_cost(body: ResolveIn, ctx: Ctx = Depends(finance_ctx), db: Session =
 # ---- settings -----------------------------------------------------------------------------------
 
 ENUMS = {"allocation": ("gmv", "equal"), "taxPolicyScope": ("auto", "all", "off"), "feeVatMode": ("included", "excluded"),
-         "taxTreatment": ("settlement", "reserve"), "adsSource": ("imported", "video", "live", "manual"),
+         "taxTreatment": ("settlement", "reserve"), "adsSource": ("auto", "imported", "video", "live", "manual"),
          "agencyBase": ("net-sales", "post-fees")}
 PERCENTS = {"returnRate", "opsRate", "adsVat", "agencyRate", "returnCostRecovery", "adsVatRate", "tiktokExpenseShare"}
 
@@ -129,6 +181,41 @@ PERCENTS = {"returnRate", "opsRate", "adsVat", "agencyRate", "returnCostRecovery
 @router.get("/settings")
 def get_all_settings(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     return finance.get_settings(db, ctx.workspace_id)
+
+
+class Rule(BaseModel, extra="forbid"):
+    enabled: bool = Field(strict=True)
+    threshold: float = Field(strict=True, allow_inf_nan=False)
+    channels: list[Literal["tiktok", "shopee", "retail"]] = Field(min_length=1, max_length=3)
+    severity: Literal["info", "warning", "danger"]
+
+
+class RuleUpdate(BaseModel, extra="forbid"):
+    rules: dict[str, Rule]
+    expected: dict[str, Rule]
+
+
+@router.get("/settings/finance/alerts")
+def check_rules(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_settings.check(db, ctx.workspace_id, *_period(date_from, date_to))
+
+
+@router.put("/settings/finance/alerts")
+def save_rules(body: RuleUpdate, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    if not body.rules or not body.rules.keys() <= finance_alerts.METRICS.keys():
+        raise HTTPException(422, "Chọn ít nhất một chỉ số tài chính hợp lệ.")
+    for key, rule in body.rules.items():
+        channels = set(rule.channels)
+        if not channels.issubset(finance_alerts.METRICS[key][2]) or len(channels) != len(rule.channels):
+            raise HTTPException(422, "Kênh áp dụng không phù hợp hoặc bị trùng.")
+        if not (0 <= rule.threshold <= 100):
+            raise HTTPException(422, "Ngưỡng cảnh báo phải từ 0 đến 100%.")
+    return finance_settings.update(db, ctx, finance_settings.RULES, body.model_dump()["rules"], body.model_dump()["expected"])
+
+
+@router.get("/settings/finance/history")
+def setting_history(offset: int = Query(0, ge=0), ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_settings.history(db, ctx.workspace_id, offset)
 
 
 @router.put("/settings/{key}")
@@ -147,11 +234,7 @@ def put_settings(key: str, body: dict[str, Any], ctx: Ctx = Depends(finance_ctx)
             raise HTTPException(422, f"{k} chỉ nhận: {', '.join(ENUMS[k])}.")
         if k in PERCENTS and not (0 <= float(v) <= 100):
             raise HTTPException(422, f"{k} phải trong khoảng 0..100.")
-    row = db.scalar(select(m.Setting).where(m.Setting.workspace_id == ctx.workspace_id, m.Setting.key == key))
-    if row:
-        row.value = {**row.value, **clean}
-    else:
-        db.add(m.Setting(workspace_id=ctx.workspace_id, key=key, value=clean))
-    audit(db, ctx, "settings.update", "settings", key, clean)
-    db.commit()
-    return finance.get_settings(db, ctx.workspace_id)[key]
+    expected = body.get("_expected")
+    if expected is not None and not isinstance(expected, dict):
+        raise HTTPException(422, "Giá trị đối chiếu không hợp lệ.")
+    return finance_settings.update(db, ctx, key, clean, expected)

@@ -19,7 +19,7 @@ from .. import models as m
 from ..core.config import get_settings
 from ..core.db import get_db
 from ..core.deps import Ctx, audit, finance_ctx
-from ..engines import tiktok as tk
+from ..engines import shopee_analysis, tiktok as tk
 from ..engines.common import as_num, date_range, norm, to_iso_date
 from ..services import sheets
 
@@ -219,7 +219,8 @@ async def preview(
     ctx: Ctx = Depends(finance_ctx),
     db: Session = Depends(get_db),
 ):
-    if kind not in KINDS:
+    auto = kind == "shopee_auto"
+    if not auto and kind not in KINDS:
         raise HTTPException(422, "Loại file không hợp lệ.")
     data = await file.read()
     limit = get_settings().max_upload_bytes
@@ -228,36 +229,47 @@ async def preview(
     sha = hashlib.sha256(data).hexdigest()
     try:
         book = sheets.read_workbook(data, file.filename or "")
+        if auto:
+            kind, book, period_start, period_end = shopee_analysis.detect(book)
         built = build_facts(kind, book, (period_start or "", period_end or "") if period_start or period_end else None,
                             {"source_channel": source_channel})
     except (sheets.SheetError, ValueError) as e:
         raise HTTPException(422, str(e))
+    summary = {}
+    if auto:
+        if kind == "shopee_orders":
+            dates = [r["row_date"] for r in built["facts"]]
+            period_start, period_end = min(dates), max(dates)
+        summary = {"from": period_start, "to": period_end, **shopee_analysis.preview(kind, built["facts"])}
+        built["sample"] = []
     dup = db.scalar(select(m.ImportRecord).where(m.ImportRecord.workspace_id == ctx.workspace_id, m.ImportRecord.file_sha256 == sha))
     stage_id = uuid.uuid4()
-    d = _stage_dir(ctx.workspace_id)
-    (d / f"{stage_id}.bin").write_bytes(data)
-    (d / f"{stage_id}.json").write_text(json.dumps({
-        "kind": kind, "filename": file.filename, "sha": sha, "period": [period_start, period_end], "source_channel": source_channel,
-        "user": str(ctx.user.id)}))
+    if not (auto and dup):
+        d = _stage_dir(ctx.workspace_id)
+        (d / f"{stage_id}.bin").write_bytes(data)
+        (d / f"{stage_id}.json").write_text(json.dumps({
+            "kind": kind, "filename": file.filename, "sha": sha, "period": [period_start, period_end], "source_channel": source_channel,
+            "user": str(ctx.user.id), "shopee_auto": auto}))
     # overlap detection for period-based ADS (FR-IMP-04)
     overlaps = []
     if KINDS[kind]["period"] and period_start and period_end:
-        overlaps = _overlaps(db, ctx.workspace_id, kind, period_start, period_end)
+        overlaps = _overlaps(db, ctx.workspace_id, kind, period_start, period_end, include_same=auto)
     return {
+        **({"summary": summary} if auto else {}),
         "stage_id": str(stage_id), "kind": kind, "filename": file.filename, "sheet": built["sheet"], "headers": built["headers"],
         "sample": built["sample"], "rows": len(built["facts"]), "warnings": built["warnings"], "needs": built["needs"],
         "duplicate_of": str(dup.id) if dup else None, "overlaps": overlaps,
     }
 
 
-def _overlaps(db: Session, ws: uuid.UUID, kind: str, ps: str, pe: str) -> list[dict]:
+def _overlaps(db: Session, ws: uuid.UUID, kind: str, ps: str, pe: str, include_same: bool = False) -> list[dict]:
     fact = KINDS[kind]["fact"]
     rows = db.scalars(select(m.FactRow).where(m.FactRow.workspace_id == ws, m.FactRow.kind == fact))
     seen: dict[tuple, dict] = {}
     for r in rows:
         p = r.payload
         a, b = p.get("periodStart"), p.get("periodEnd")
-        if not a or not b or (a, b) == (ps, pe):
+        if not a or not b or (not include_same and (a, b) == (ps, pe)):
             continue
         if a <= pe and b >= ps:
             seen[(a, b)] = {"from": a, "to": b, "upload_id": str(r.upload_id) if r.upload_id else None}
@@ -284,7 +296,10 @@ def commit(body: CommitIn, ctx: Ctx = Depends(finance_ctx), db: Session = Depend
     if kind == "tiktok_settle" and not body.net_settlement_confirmed:
         raise HTTPException(422, "Cần xác nhận cột “Số tiền quyết toán ước tính” là số quyết toán ròng trước khi ghi nhận.")
     try:
-        built = build_facts(kind, sheets.read_workbook(data, meta["filename"]), period, {"source_channel": meta.get("source_channel")})
+        book = sheets.read_workbook(data, meta["filename"])
+        if meta.get("shopee_auto"):
+            _, book, _, _ = shopee_analysis.detect(book)
+        built = build_facts(kind, book, period, {"source_channel": meta.get("source_channel")})
     except (sheets.SheetError, ValueError) as e:
         raise HTTPException(422, str(e))
     if built["needs"]:
@@ -294,7 +309,7 @@ def commit(body: CommitIn, ctx: Ctx = Depends(finance_ctx), db: Session = Depend
         raise HTTPException(409, "File này đã được nhập (trùng hash). Xóa bản cũ hoặc xác nhận nhập lại.")
 
     cfg = KINDS[kind]
-    overlaps = _overlaps(db, ctx.workspace_id, kind, *period) if cfg["period"] and period else []
+    overlaps = _overlaps(db, ctx.workspace_id, kind, *period, include_same=bool(meta.get("shopee_auto"))) if cfg["period"] and period else []
     if overlaps and not body.replace_overlaps:
         raise HTTPException(409, {"message": "Kỳ ADS chồng với nguồn đã nhập; xác nhận thay thế để tiếp tục.", "overlaps": overlaps})
 
@@ -368,7 +383,7 @@ def list_imports(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db))
 
 
 @router.get("/coverage")
-def coverage(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+def coverage(date_from: str, date_to: str, automatic_only: bool = False, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     """Which days of the period have source rows, per channel (data completeness metric)."""
     days = date_range(date_from, date_to)
     out: dict[str, Any] = {}
@@ -376,8 +391,7 @@ def coverage(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: 
         have = {r[0].isoformat() for r in db.execute(select(m.FactRow.row_date).where(
             m.FactRow.workspace_id == ctx.workspace_id, m.FactRow.kind == fact, m.FactRow.row_date >= date_cls.fromisoformat(date_from),
             m.FactRow.row_date <= date_cls.fromisoformat(date_to)).distinct()) if r[0]}
-    # manual days count as coverage for TikTok
-        if ch == "tiktok":
+        if ch == "tiktok" and not automatic_only:
             have |= {r[0].isoformat() for r in db.execute(select(m.ManualPnlDay.date).where(
                 m.ManualPnlDay.workspace_id == ctx.workspace_id, m.ManualPnlDay.enabled.is_(True),
                 m.ManualPnlDay.date >= date_cls.fromisoformat(date_from), m.ManualPnlDay.date <= date_cls.fromisoformat(date_to)))}

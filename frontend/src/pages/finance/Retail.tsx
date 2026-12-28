@@ -1,3 +1,4 @@
+import ThresholdNotices from '../../components/finance/ThresholdNotices'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Download, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -86,6 +87,7 @@ export default function RetailPage() {
       />
 
       <div className="space-y-6">
+        <ThresholdNotices channel="retail" />
         <Flash items={flash} />
 
         <section aria-label="Chỉ số bán lẻ trong kỳ">
