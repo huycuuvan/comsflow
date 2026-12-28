@@ -46,16 +46,6 @@ export interface TiktokReport {
   diagnostics?: Record<string, number>
 }
 
-export interface ManualDay {
-  date: string
-  enabled: boolean
-  source_note: string
-  gmv: number; settle: number; cogs: number; ads: number
-  shirts: number; orders: number; fee_base: number; ads_in_file_total: number
-  assumptions: Record<string, unknown>
-  version: number
-}
-
 export interface TiktokSettings {
   returnRate: number; opsRate: number; adsVat: number; adsTotal: number
   allocation: string; taxPolicyScope: string; feeVatMode: string; taxTreatment: string; adsSource: string

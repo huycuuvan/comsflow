@@ -222,7 +222,7 @@ function GoalTab() {
                 <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-ink-100" role="progressbar" aria-valuenow={Math.round(g.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Tiến độ mục tiêu">
                   <div className={clsx('h-full', g.progress >= 1 ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${pct * 100}%` }} />
                 </div>
-                <div className="mt-1 text-xs text-ink-500">Đạt {fmtPct(g.progress)} mục tiêu{g.progress >= 1 ? ' (hoàn thành)' : ''}</div>
+                <div className="mt-1 text-xs text-ink-500">{g.actual == null ? 'Chưa đủ dữ liệu để tính tiến độ' : `Đạt ${fmtPct(g.progress)} mục tiêu${g.progress >= 1 ? ' (hoàn thành)' : ''}`}</div>
               </div>
             )
           })}

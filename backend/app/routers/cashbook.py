@@ -137,7 +137,7 @@ def list_goals(legacy: bool = False, ctx: Ctx = Depends(finance_ctx), db: Sessio
             if g.metric == "revenue" or not any(c["ads_incomplete"] for c in ov["channels"]):
                 actual = ov["total"]["gmv" if g.metric == "revenue" else "profit"]
         out.append({"id": g.id, "month": g.month, "metric": g.metric, "channel": g.channel, "target": float(g.target), "source": g.source,
-                    "actual": actual, "progress": (actual / float(g.target)) if g.target else 0})
+                    "actual": actual, "progress": (actual / float(g.target)) if actual is not None and g.target else 0})
     if not legacy:
         plans = list(finance_planning.goal_cards(db, ctx.workspace_id))
         planned = {(g["month"], g["channel"]) for g in plans}

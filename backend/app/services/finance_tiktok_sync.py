@@ -12,6 +12,8 @@ from . import finance_orders, tiktok_shops, tiktoday as tt
 
 ORDERS = "tiktokApiOrders"
 RECEIPTS = "tiktokApiStatements"
+# 31-day windows read past the period to find late settlements; every statement costs one API call.
+LATE_WINDOWS = 2
 
 
 def _days(start, end):
@@ -60,7 +62,7 @@ def _summary(days, shops, sales, receipts, detail):
 
 
 def dashboard(db, ws, start, end, resolver, assumptions):
-    # Once this workspace uses sync, never splice file rows into a missing shop/day or a comparison period.
+    # A period is read wholly from one source: synced days and file rows are never spliced together.
     if not db.scalar(select(FactRow.id).where(FactRow.workspace_id == ws, FactRow.channel == "tiktok",
                                               FactRow.kind == ORDERS).limit(1)):
         return None
@@ -68,6 +70,11 @@ def dashboard(db, ws, start, end, resolver, assumptions):
     shops = _shops(db, ws)
     sales, receipts = _snapshots(db, ws, days, shops) if days else ({}, {})
     summary = _summary(days, shops, sales, receipts, True)
+    # A period that was never synced keeps using its imported file, when it has one.
+    if not sales and db.scalar(select(FactRow.id).where(
+            FactRow.workspace_id == ws, FactRow.kind == "tiktokRows",
+            FactRow.row_date >= date.fromisoformat(start), FactRow.row_date <= date.fromisoformat(end)).limit(1)):
+        return None
     return tiktok_dashboard.parse(summary, sales, receipts, resolver, assumptions,
                                   tiktok_shops.product_codes(db, ws), all(s["linked"] for s in shops.values()))
 
@@ -191,7 +198,8 @@ def _read(client, shop, days, now):
     # A February order can settle in March. Keep its real statement date even
     # when the first sync only requests February orders.
     cutoff = int(now.timestamp()) + 1
-    while True:
+    # Orders still unpaid after the last window are shown as unmatched; a later sync can be run for them.
+    for _ in range(1 + LATE_WINDOWS):
         bills = client.statements(shop, statement_time_ge=since, statement_time_lt=until)["statements"]
         for bill in bills:
             when = int(bill["statement_time"])
