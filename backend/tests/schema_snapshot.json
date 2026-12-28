@@ -238,6 +238,31 @@
    ]
   ]
  },
+ "finance_planning_revisions": {
+  "columns": {
+   "channel": "VARCHAR(10) NOT NULL",
+   "created_at": "TIMESTAMP WITH TIME ZONE NOT NULL",
+   "created_by": "UUID NOT NULL",
+   "id": "INTEGER NOT NULL",
+   "item": "VARCHAR(36) NOT NULL",
+   "month": "VARCHAR(7) NOT NULL",
+   "payload": "JSONB NOT NULL",
+   "version": "INTEGER NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "id"
+  ],
+  "unique": [
+   [
+    "channel",
+    "item",
+    "month",
+    "version",
+    "workspace_id"
+   ]
+  ]
+ },
  "goal_plans": {
   "columns": {
    "channel": "VARCHAR(10) NOT NULL",

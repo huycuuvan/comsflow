@@ -161,7 +161,7 @@ export function StructureEditor({ initial, parentLocked, existingCodes, onClose,
           )}
         </section>
 
-        <Card title="Thử khớp SKU (dùng cấu trúc đang soạn, chưa cần lưu)">
+        <Card title="Thử khớp SKU" description="Nhập tên phân loại đúng như trên sàn để kiểm tra giá một đơn vị và tổng giá vốn trước khi lưu.">
           <div className="grid gap-3 sm:grid-cols-[1fr_6rem_auto] sm:items-end">
             <Field label="Tên SKU / phân loại"><input value={sku} onChange={(e) => setSku(e.target.value)} placeholder='VD: Set bộ, Lẻ quần, 2 Áo (Dài tay)' /></Field>
             <Field label="Số lượng"><input inputMode="numeric" value={qty} onChange={(e) => setQty(digits(e.target.value))} /></Field>

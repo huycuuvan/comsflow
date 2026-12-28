@@ -1,5 +1,5 @@
 import {
-  BarChart3, BellRing, Boxes, Calculator, ClipboardList, Database, Factory, FileText, Handshake, Landmark, LayoutDashboard, ListOrdered, Megaphone, Music2,
+  BarChart3, BellRing, Boxes, Calculator, ClipboardList, Database, Factory, Handshake, Landmark, LayoutDashboard, ListOrdered, Megaphone, Music2,
   Package, Receipt, RotateCcw, Scale, Settings, ShoppingBag, ShoppingCart, SlidersHorizontal, Store, Truck, Upload, Users, Wallet, Warehouse, type LucideIcon,
 } from 'lucide-react'
 import { MODULE_NAV, type NavItem } from './modules'
@@ -20,18 +20,17 @@ export const MODULES: AppModule[] = [
 ]
 
 const FINANCE_NAV: NavItem[] = [
-  { to: '/finance', label: 'Tổng quan', icon: LayoutDashboard, end: true },
-  { to: '/finance/tiktok', label: 'P&L TikTok', icon: Music2, group: 'Lãi lỗ theo kênh' },
-  { to: '/finance/shopee', label: 'P&L Shopee', icon: ShoppingBag, group: 'Lãi lỗ theo kênh' },
-  { to: '/finance/retail', label: 'Bán lẻ', icon: Store, group: 'Lãi lỗ theo kênh' },
-  { to: '/finance/imports', label: 'Trung tâm dữ liệu', icon: Upload, group: 'Dữ liệu & chi phí' },
-  { to: '/finance/costs', label: 'Giá vốn & SKU', icon: Calculator, group: 'Dữ liệu & chi phí' },
-  { to: '/finance/expenses', label: 'Chi phí', icon: Receipt, group: 'Dữ liệu & chi phí' },
-  { to: '/finance/reports', label: 'Báo cáo đã lưu', icon: FileText, group: 'Dữ liệu & chi phí' },
-  { to: '/finance/cashbook', label: 'Dòng tiền & kế hoạch', icon: Landmark, group: 'Kiểm soát' },
-  { to: '/finance/reconcile', label: 'Đối soát', icon: Scale, group: 'Kiểm soát' },
-  { to: '/finance/alerts', label: 'Cảnh báo', icon: BellRing, group: 'Kiểm soát' },
-  { to: '/finance/settings', label: 'Thiết lập', icon: Settings, group: 'Thiết lập' },
+  { to: '/finance', label: 'Tổng quan', icon: LayoutDashboard, end: true, group: 'Báo cáo tổng quan' },
+  { to: '/finance/cashbook', label: 'Dòng tiền & mục tiêu', icon: Landmark, group: 'Báo cáo tổng quan' },
+  { to: '/finance/alerts', label: 'Cảnh báo', icon: BellRing, group: 'Báo cáo tổng quan' },
+  { to: '/finance/tiktok', label: 'TikTok Shop', icon: Music2, group: 'Báo cáo P&L' },
+  { to: '/finance/shopee', label: 'Shopee', icon: ShoppingBag, group: 'Báo cáo P&L' },
+  { to: '/finance/retail', label: 'Bán lẻ', icon: Store, group: 'Báo cáo P&L' },
+  { to: '/finance/expenses', label: 'Chi phí vận hành', icon: Receipt, group: 'Quản trị chi phí' },
+  { to: '/finance/costs', label: 'Giá vốn hàng hóa', icon: Calculator, group: 'Quản trị chi phí' },
+  { to: '/finance/reconcile', label: 'Đối soát', icon: Scale, group: 'Quản trị chi phí' },
+  { to: '/finance/imports', label: 'Trung tâm dữ liệu', icon: Upload, group: 'Cài đặt' },
+  { to: '/finance/settings', label: 'Thiết lập tài chính', icon: Settings, group: 'Cài đặt' },
 ]
 
 const MASTER_NAV: NavItem[] = [

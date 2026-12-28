@@ -120,3 +120,56 @@ export function toStructure(f: StructureForm): StructureDto {
   }
   return out
 }
+
+export type CogsChannel = 'tiktok' | 'shopee' | 'retail'
+export type CogsTab = 'overview' | 'products' | 'unit' | 'structure' | 'control'
+export type CogsRow = {
+  channel: CogsChannel; date: string; code: string; variant: string; qty: number; net: number
+  cost: number | null; reason: string; source: 'structure' | 'legacy' | 'saved'; key: string
+}
+export type CogsReport = {
+  rows: CogsRow[]; start: string; end: string; days: number; previousFrom: string | null; previousTo: string | null
+  previous: { channel: CogsChannel; days: number; cost: number | null }[]
+}
+export type CogsSelection = { title: string; rows: CogsRow[] }
+export type CogsPanel = { rows: CogsRow[]; inspect: (s: CogsSelection) => void }
+export type PricePreview = {
+  changes: { row: number; key: string; cost: number | null; note: string; previous: UnitCostRow | null; structured: boolean; error: string }[]
+  impact: { channel: CogsChannel; count: number; resolved: number; delta: number; newCost: number }[]
+}
+
+export function cogsTotals(rows: CogsRow[]) {
+  const net = rows.reduce((n, r) => n + r.net, 0)
+  const qty = rows.reduce((n, r) => n + r.qty, 0)
+  const known = rows.reduce((n, r) => n + (r.cost ?? 0), 0)
+  const pending = rows.filter(r => r.cost == null)
+  const cost = pending.length || !rows.length ? null : known
+  const gross = cost == null ? null : net - cost
+  return { net, qty, known, cost, gross, margin: gross != null && net > 0 ? gross / net : null, pending }
+}
+
+export function cogsGroups(rows: CogsRow[], by: 'code' | 'channel' | 'date' | 'variant' | 'reason') {
+  const groups = new Map<string, CogsRow[]>()
+  for (const row of rows) {
+    const key = row[by]
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(row)
+  }
+  return Array.from(groups, ([name, lines]) => ({ name, rows: lines, ...cogsTotals(lines) }))
+}
+
+export const lowMargin = (p: ReturnType<typeof cogsTotals>) =>
+  (p.gross != null && p.gross < 0) || (p.margin != null && p.margin < .2)
+
+export function variantPrice(s: StructureDto, key: string, path: string[] = []): number | null {
+  const v = s.variants.find(x => x.key === key)
+  if (!v || path.includes(key)) return null
+  if (v.price_mode !== 'components') return v.amount || null
+  let price = 0
+  for (const part of v.components ?? []) {
+    const amount = variantPrice(s, part.key, [...path, key])
+    if (amount == null) return null
+    price += amount * part.qty
+  }
+  return price || null
+}

@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from datetime import date as date_cls
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from ..core.db import get_db
 from ..core.deps import Ctx, finance_ctx
-from ..services import finance
+from ..services import finance, finance_costs, finance_orders, finance_returns, finance_shopee, finance_tiktok_sync
 
 router = APIRouter(prefix="/pnl", tags=["pnl"])
 
@@ -28,6 +28,12 @@ def _period(date_from: str, date_to: str) -> tuple[str, str]:
 def slim(report: dict, max_rows: int = 300) -> dict:
     """Keep payloads small for the UI: cap long detail lists but keep totals untouched."""
     out = dict(report)
+    if report.get("channel") == "tiktok" and report["quality"]["ads_missing"]:
+        def provisional(row):
+            return {key: None if key.startswith("profit") or key == "avgProfit" else value
+                    for key, value in row.items()}
+        out["total"] = provisional(report["total"])
+        out["daily"] = [provisional(day) for day in report["daily"]]
     for k in ("orders", "detail"):
         if isinstance(out.get(k), list) and len(out[k]) > max_rows:
             out[k + "_truncated"] = len(out[k])
@@ -47,16 +53,67 @@ def overview(date_from: str, date_to: str, channels: str | None = None, detail: 
     a, b = _period(date_from, date_to)
     ch = [c for c in (channels or "").split(",") if c] or None
     res = finance.overview(db, ctx.workspace_id, a, b, ch)
-    res["reports"] = {k: (slim(v) if detail else {"daily": v.get("daily", []), "warnings": v.get("warnings", [])})
-                      for k, v in res["reports"].items()}
+    finance.hide_incomplete_totals(res)
+    for k, report in res["reports"].items():
+        item = slim(report)
+        res["reports"][k] = item if detail else {"daily": item["daily"], "warnings": item["warnings"]}
     return res
 
 
 @router.get("/tiktok")
-def tiktok(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+def tiktok(date_from: str, date_to: str, automatic_only: bool = False, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     a, b = _period(date_from, date_to)
-    rep = finance.tiktok_report(db, ctx.workspace_id, a, b)
+    rep = finance.tiktok_report(db, ctx.workspace_id, a, b, automatic_only=automatic_only, fee_detail=automatic_only)
     return slim(rep)
+
+
+@router.get("/tiktok/sync")
+def tiktok_synced(date_from: str, date_to: str, detail: bool = False,
+                  ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_tiktok_sync.report(db, ctx.workspace_id, *_period(date_from, date_to), detail=detail)
+
+
+@router.post("/tiktok/sync")
+def sync_tiktok(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_tiktok_sync.sync(db, ctx, *_period(date_from, date_to))
+
+
+@router.get("/tiktok/orders")
+def tiktok_orders(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    a, b = _period(date_from, date_to)
+    return finance_orders.report(db, ctx.workspace_id, a, b)
+
+
+@router.get("/tiktok/orders/stats")
+def tiktok_order_stats(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_orders.stats(db, ctx.workspace_id, *_period(date_from, date_to))
+
+
+@router.get("/tiktok/returns")
+def tiktok_returns(date_from: str, date_to: str, basis: str = Query("placed", pattern="^(placed|event)$"),
+                   ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_returns.report(db, ctx, *_period(date_from, date_to), basis)
+
+
+@router.get("/tiktok/costs")
+def tiktok_costs(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_costs.report(db, ctx.workspace_id, *_period(date_from, date_to))
+
+
+@router.get("/tiktok/costs/statements")
+def cost_statements(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_costs.statements(db, ctx.workspace_id, *_period(date_from, date_to))
+
+
+@router.get("/tiktok/costs/statements/{statement_id}")
+def cost_transactions(statement_id: str = Path(pattern=r"^[0-9]{1,32}$"), shop_id: str = Query(pattern=r"^[0-9]{1,32}$"),
+                      detail: bool = False, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_costs.transactions(db, ctx.workspace_id, shop_id, statement_id, detail=detail)
+
+
+@router.get("/shopee/analysis")
+def shopee_analysis(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_shopee.report(db, ctx.workspace_id, *_period(date_from, date_to))
 
 
 @router.get("/shopee")

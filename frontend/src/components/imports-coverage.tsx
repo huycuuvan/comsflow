@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
 import { Badge, Card, ChannelBadge, ErrorBox, Notice, Spinner } from './ui'
 import { usePeriod } from '../context/PeriodContext'
 import { get } from '../lib/api'
@@ -22,7 +21,7 @@ function ranges(days: string[]): string[] {
 
 export default function ImportCoverage() {
   const { from, to } = usePeriod()
-  const q = useQuery({ queryKey: ['imports', 'coverage', from, to], queryFn: () => get<CoverageResponse>('/imports/coverage', { date_from: from, date_to: to }) })
+  const q = useQuery({ queryKey: ['imports', 'coverage', from, to, 'automatic'], queryFn: () => get<CoverageResponse>('/imports/coverage', { date_from: from, date_to: to, automatic_only: true }) })
   return (
     <Card title={`Độ phủ dữ liệu theo ngày (${fmtDate(from)} → ${fmtDate(to)})`}>
       {q.isLoading && <Spinner />}
@@ -53,7 +52,7 @@ export default function ImportCoverage() {
             )
           })}
           <Notice tone="info">
-            Ngày thiếu của TikTok có thể bù bằng cách nhập tay trên trang <Link to="/finance/tiktok" className="font-medium underline">P&amp;L TikTok</Link> (mục “Bù ngày thiếu”). Ngày nhập tay đang bật được tính là đã phủ. Shopee cần nhập thêm file Order.all cho các ngày còn thiếu.
+            TikTok chỉ tính những ngày có dữ liệu tự động. Shopee cần nhập thêm file Order.all cho các ngày còn thiếu.
           </Notice>
         </div>
       )}

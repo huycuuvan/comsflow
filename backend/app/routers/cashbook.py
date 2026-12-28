@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from datetime import date as date_cls, timedelta
-from typing import Literal
+from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -13,7 +14,9 @@ from .. import models as m
 from ..core.db import get_db
 from ..core.deps import Ctx, audit, finance_ctx
 from ..engines.common import norm, parse_num, to_iso_date
-from ..services import finance
+from ..engines import finance_planning as planning_engine
+from ..engines import finance_alerts
+from ..services import finance, finance_planning, finance_settings
 from .pnl import _period
 
 router = APIRouter(tags=["cashbook"])
@@ -122,7 +125,7 @@ def _month_range(month: str) -> tuple[str, str]:
 
 
 @router.get("/goals")
-def list_goals(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+def list_goals(legacy: bool = False, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     out = []
     for g in db.scalars(select(m.GoalPlan).where(m.GoalPlan.workspace_id == ctx.workspace_id).order_by(m.GoalPlan.month.desc())):
         actual = None
@@ -131,9 +134,14 @@ def list_goals(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
         else:
             a, b = _month_range(g.month)
             ov = finance.overview(db, ctx.workspace_id, a, b, None if g.channel == "all" else [g.channel])
-            actual = ov["total"]["gmv" if g.metric == "revenue" else "profit"]
+            if g.metric == "revenue" or not any(c["ads_incomplete"] for c in ov["channels"]):
+                actual = ov["total"]["gmv" if g.metric == "revenue" else "profit"]
         out.append({"id": g.id, "month": g.month, "metric": g.metric, "channel": g.channel, "target": float(g.target), "source": g.source,
-                    "actual": actual, "progress": (actual / float(g.target)) if g.target else 0})
+                    "actual": actual, "progress": (actual / float(g.target)) if actual is not None and g.target else 0})
+    if not legacy:
+        plans = list(finance_planning.goal_cards(db, ctx.workspace_id))
+        planned = {(g["month"], g["channel"]) for g in plans}
+        out = [g for g in out if g["source"] != "live" or (g["month"], g["channel"]) not in planned] + plans
     return out
 
 
@@ -160,11 +168,11 @@ def delete_goal(gid: int, ctx: Ctx = Depends(finance_ctx), db: Session = Depends
 def alerts(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     date_from, date_to = _period(date_from, date_to)
     ov = finance.overview(db, ctx.workspace_id, date_from, date_to)
-    out: list[dict] = []
+    out = finance_alerts.alerts(ov, finance_settings.rules(db, ctx.workspace_id), finance_planning.today())
     for c in ov["channels"]:
         for w in c["warnings"]:
             out.append({"severity": "warning", "channel": c["channel"], "code": "data-quality", "message": w})
-        if c["profit"] < 0 and c["gmv"] > 0:
+        if not c["ads_incomplete"] and c["profit"] < 0 and c["gmv"] > 0:
             out.append({"severity": "danger", "channel": c["channel"], "code": "negative-profit",
                         "message": f"Kênh {c['channel']} đang lỗ trong kỳ."})
     for u in ov["expense_allocation"]["unmatched"]:
@@ -244,3 +252,62 @@ def reconcile(date_from: str, date_to: str, source: Literal["tiktok", "shopee"] 
     return {"source": source, "payout_rows": len(payouts), "bank_rows": len(banks), "settlement_rows": len([s for s in settle if s.payload.get("source") == source]),
             "matched": matched, "payout_unmatched": unmatched_p, "bank_unmatched": unmatched_b[:200],
             "note": "P&L tạm tính và P&L nhập tay không phải bằng chứng tiền đã về; chỉ payout/ngân hàng thực tế mới xác nhận."}
+
+
+# ---- monthly business plans and action tracking -------------------------------------------------
+
+PlanMonth = Annotated[str, Field(pattern=r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$")]
+PlanChannel = Literal["all", "tiktok", "shopee", "retail"]
+
+
+class PlanInput(BaseModel):
+    version: int = Field(ge=0)
+    gmv: int = Field(gt=0, le=10**12)
+    values: dict[str, int]
+    rates: list[str]
+
+
+class ActionInput(BaseModel):
+    item: UUID | None = None
+    version: int = Field(ge=0)
+    title: str = Field(min_length=1, max_length=140)
+    owner: str = Field(min_length=1, max_length=100)
+    unit: str = Field(min_length=1, max_length=30)
+    target: int = Field(gt=0, le=10**9)
+    done: int = Field(ge=0, le=10**9)
+    start: date_cls
+    due: date_cls
+    link: Literal["gmv", "profit", "platform", "adTotal", "cogs", "fixed", "variable", "none"]
+    note: str = Field(max_length=500, default="")
+    archived: bool = False
+
+
+@router.get("/planning/{month}/{channel}")
+def planning(month: PlanMonth, channel: PlanChannel, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_planning.read(db, ctx.workspace_id, month, channel)
+
+
+@router.put("/planning/{month}/{channel}/budget")
+def save_plan(month: PlanMonth, channel: PlanChannel, body: PlanInput, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    if set(body.values) != set(planning_engine.INPUTS) or not set(body.rates) <= body.values.keys():
+        raise HTTPException(422, "Vui lòng kiểm tra lại các khoản kế hoạch.")
+    for k, v in body.values.items():
+        if abs(v) > (10000 if k in body.rates else 10**12) or (k != "adjustment" and v < 0):
+            raise HTTPException(422, "Kiểm tra số tiền và tỷ lệ (tối đa 100% GMV).")
+    payload = body.model_dump(exclude={"version"})
+    amounts = planning_engine.project(payload)
+    if amounts["net"] < 0 or not 0 < amounts["profit"] <= body.gmv:
+        raise HTTPException(422, "Hoàn dự kiến không vượt GMV. Lợi nhuận mục tiêu phải dương và không vượt GMV.")
+    return finance_planning.save(db, ctx, month, channel, "budget", body.version, payload)
+
+
+@router.put("/planning/{month}/{channel}/actions")
+def save_action(month: PlanMonth, channel: PlanChannel, body: ActionInput, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    if bool(body.item) != bool(body.version) or (not body.item and body.archived):
+        raise HTTPException(422, "Vui lòng chọn lại hành động cần cập nhật.")
+    if body.start > body.due or any(d.isoformat()[:7] != month for d in (body.start, body.due)):
+        raise HTTPException(422, "Ngày bắt đầu và hạn hoàn thành phải đúng thứ tự trong tháng kế hoạch.")
+    if not all(v.strip() for v in (body.title, body.owner, body.unit)):
+        raise HTTPException(422, "Cần tên hành động, người phụ trách và đơn vị.")
+    payload = body.model_dump(mode="json", exclude={"item", "version"})
+    return finance_planning.save(db, ctx, month, channel, str(body.item) if body.item else None, body.version, payload)

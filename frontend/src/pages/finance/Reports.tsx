@@ -41,7 +41,7 @@ export default function Reports() {
 
   return (
     <>
-      <PageHeader title="Báo cáo đã lưu" subtitle="Bản chụp cố định của P&L tại thời điểm lưu. Nhập file hay sửa giả định về sau không làm thay đổi bản đã lưu."
+      <PageHeader title="Báo cáo đã lưu" subtitle="Bản chụp cố định của P&L tại thời điểm lưu. Cập nhật dữ liệu hay sửa giả định về sau không làm thay đổi bản đã lưu."
         actions={<Button onClick={() => { setCreating(true); create.reset() }}><Plus className="h-4 w-4" />Lưu phiên bản mới</Button>} />
       <div className="space-y-6">
         <Notice tone="info">
@@ -87,7 +87,7 @@ export default function Reports() {
           </Field>
           <div>Kỳ: <b>{fmtDate(from)} → {fmtDate(to)}</b> <span className="text-ink-500">(đổi ở bộ chọn kỳ trên thanh đầu trang)</span></div>
           <Field label="Tiêu đề (không bắt buộc)"><input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder={`Báo cáo ${channel} ${from} → ${to}`} /></Field>
-          <Notice tone="info">Bản đã lưu được đóng băng: nhập file, sửa giá vốn hoặc đổi giả định sau đó <b>không</b> làm đổi bản này. Lưu lại cùng kênh và kỳ sẽ tạo phiên bản mới (số phiên bản tăng). Nếu dữ liệu chưa đủ, bản được đánh dấu “Tạm tính”.</Notice>
+          <Notice tone="info">Bản đã lưu được đóng băng: cập nhật dữ liệu, sửa giá vốn hoặc đổi giả định sau đó <b>không</b> làm đổi bản này. Lưu lại cùng kênh và kỳ sẽ tạo phiên bản mới (số phiên bản tăng). Nếu dữ liệu chưa đủ, bản được đánh dấu “Tạm tính”.</Notice>
           <ErrorBox error={create.error} />
         </div>
       </Modal>
@@ -151,15 +151,15 @@ function DetailModal({ id, onClose }: { id: string; onClose: () => void }) {
               {d.channels.map((c) => (
                 <tr key={c.channel}>
                   <Td><ChannelBadge channel={c.channel} /></Td><Td right>{fmtNum(c.gmv)}</Td><Td right>{fmtNum(c.cogs)}</Td><Td right>{fmtNum(c.ads)}</Td><Td right>{fmtNum(c.fees + c.other_direct)}</Td>
-                  <Td right>{fmtNum(c.profit_base)}</Td><Td right>{fmtNum(c.additional_expense)}</Td><Td right className={`font-semibold ${profitClass(c.profit)}`}>{fmtNum(c.profit)}</Td>
+                  <Td right>{fmtNum(c.profit_base)}</Td><Td right>{fmtNum(c.additional_expense)}</Td><Td right className={`font-semibold ${profitClass(c.profit ?? 0)}`}>{fmtNum(c.profit)}</Td>
                   <Td>{c.ready ? <Badge tone="green">Đủ</Badge> : <Badge tone="amber">Thiếu</Badge>}</Td>
                 </tr>
               ))}
               <tr className="bg-ink-50 font-semibold"><Td>Tổng</Td><Td right>{fmtNum(d.total.gmv)}</Td><Td right>{fmtNum(d.total.cogs)}</Td><Td right>{fmtNum(d.total.ads)}</Td><Td right>{fmtNum((d.total.fees ?? 0) + (d.total.other_direct ?? 0))}</Td>
-                <Td right>{fmtNum(d.total.profit_base)}</Td><Td right>{fmtNum(d.total.additional_expense)}</Td><Td right className={profitClass(d.total.profit)}>{fmtNum(d.total.profit)}</Td><Td /></tr>
+                <Td right>{fmtNum(d.total.profit_base)}</Td><Td right>{fmtNum(d.total.additional_expense)}</Td><Td right className={profitClass(d.total.profit ?? 0)}>{fmtNum(d.total.profit)}</Td><Td /></tr>
             </Table>
           </div>
-          {d.total.gmv > 0 && <div className="text-xs text-ink-500">Biên lợi nhuận điều chỉnh: {fmtPct(d.total.profit / d.total.gmv)} GMV</div>}
+          {d.total.profit != null && (d.total.net ?? d.total.gmv) > 0 && <div className="text-xs text-ink-500">Biên lợi nhuận điều chỉnh · {fmtPct(d.total.profit / (d.total.net ?? d.total.gmv))} {d.total.net == null ? 'GMV' : 'doanh thu thuần'}</div>}
 
           {d.channels.some((c) => c.warnings.length > 0) && (
             <div>

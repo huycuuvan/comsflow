@@ -1,4 +1,5 @@
-import type { ChannelSummary, ExpenseAllocation } from '../lib/types'
+import type { ChannelSummary, Totals } from './finance/OverviewValues'
+import type { ExpenseAllocation } from '../lib/types'
 
 export type SnapshotStatus = 'saved' | 'provisional' | 'closed' | 'verified'
 
@@ -18,7 +19,7 @@ export interface SnapshotRow {
 export interface SnapshotDetail extends SnapshotRow {
   data: {
     channels: ChannelSummary[]
-    total: Record<string, number>
+    total: Omit<Totals, 'net'> & { net?: number }
     expense_allocation: ExpenseAllocation
     reports: Record<string, { daily?: Record<string, number | string>[]; warnings?: string[] }>
     settings: Record<string, Record<string, number | string>>

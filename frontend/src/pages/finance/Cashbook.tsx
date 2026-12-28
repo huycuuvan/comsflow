@@ -7,6 +7,7 @@ import { Badge, Button, Card, ChannelBadge, Empty, ErrorBox, Field, Modal, Notic
 import { usePeriod } from '../../context/PeriodContext'
 import { del, get, post } from '../../lib/api'
 import { fmtDate, fmtNum, fmtPct, fmtVnd, profitClass, todayIso } from '../../lib/format'
+import PlanningDashboard from '../../components/finance/PlanningDashboard'
 import { useKept } from '../../lib/kept'
 
 type Tab = 'cash' | 'budget' | 'goal'
@@ -171,7 +172,7 @@ interface Goal { id: number; month: string; metric: 'revenue' | 'profit'; channe
 
 function GoalTab() {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['cashbook', 'goals'], queryFn: () => get<Goal[]>('/goals') })
+  const q = useQuery({ queryKey: ['cashbook', 'goals', 'legacy'], queryFn: () => get<Goal[]>('/goals', { legacy: true }) })
   const [f, setF] = useState({ month: thisMonth(), metric: 'revenue', channel: 'all', target: '', source: 'live', manual_value: '' })
   const [touched, setTouched] = useState(false)
   const [toDelete, setToDelete] = useState<Goal | null>(null)
@@ -221,7 +222,7 @@ function GoalTab() {
                 <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-ink-100" role="progressbar" aria-valuenow={Math.round(g.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Tiến độ mục tiêu">
                   <div className={clsx('h-full', g.progress >= 1 ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${pct * 100}%` }} />
                 </div>
-                <div className="mt-1 text-xs text-ink-500">Đạt {fmtPct(g.progress)} mục tiêu{g.progress >= 1 ? ' (hoàn thành)' : ''}</div>
+                <div className="mt-1 text-xs text-ink-500">{g.actual == null ? 'Chưa đủ dữ liệu để tính tiến độ' : `Đạt ${fmtPct(g.progress)} mục tiêu${g.progress >= 1 ? ' (hoàn thành)' : ''}`}</div>
               </div>
             )
           })}
@@ -235,9 +236,12 @@ function GoalTab() {
 
 export default function Cashbook() {
   const [tab, setTab] = useKept<Tab>('Cashbook.tab', 'cash')
+  const [legacy, setLegacy] = useState(false)
+  if (!legacy) return <PlanningDashboard legacy={() => setLegacy(true)} />
   return (
     <>
-      <PageHeader title="Dòng tiền & kế hoạch" subtitle="Sổ thu chi nhập tay, ngân sách và mục tiêu theo tháng." />
+      <PageHeader title="Sổ thu chi & ngân sách" subtitle="Sổ thu chi, ngân sách và mục tiêu riêng lẻ đã thiết lập."
+        actions={<Button variant="secondary" onClick={() => setLegacy(false)}>← Kế hoạch & mục tiêu</Button>} />
       <div role="tablist" aria-label="Dòng tiền và kế hoạch" className="mb-5 flex gap-1 overflow-x-auto border-b border-ink-100">
         {TABS.map((t) => (
           <button key={t.id} role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`} onClick={() => setTab(t.id)}

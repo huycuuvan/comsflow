@@ -14,7 +14,8 @@ from .. import models as m
 from ..core.db import get_db
 from ..core.deps import Ctx, audit, finance_ctx
 from ..engines.expenses import CHANNELS, validate_shares
-from ..services import finance
+from ..services import finance, finance_expenses
+from .pnl import _period
 
 router = APIRouter(tags=["expenses"])
 
@@ -70,6 +71,17 @@ class ExpenseIn(BaseModel):
 def _apply(e: m.Expense, b: ExpenseIn) -> None:
     for k, v in b.model_dump(exclude={"version"}).items():
         setattr(e, k, v)
+
+
+@router.get("/expenses/analysis")
+def expense_analysis(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_expenses.report(db, ctx.workspace_id, *_period(date_from, date_to))
+
+
+@router.post("/expenses/preview")
+def preview_expense(body: ExpenseIn, date_from: str, date_to: str, expense_id: uuid.UUID | None = None,
+                    ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_expenses.preview(db, ctx.workspace_id, body.model_dump(mode="json"), *_period(date_from, date_to), expense_id)
 
 
 @router.get("/expenses")

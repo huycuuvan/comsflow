@@ -1,120 +1,118 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ArrowUpRight, BellRing, Cable, CircleAlert, Settings2, ShieldCheck, Store } from 'lucide-react'
 import { useState } from 'react'
-import { Button, Card, ErrorBox, Field, Notice, PageHeader, Spinner, problemOf } from '../../components/ui'
+import { Badge, Button, Card, ErrorBox, Field, Notice, PageHeader, Spinner, Tabs } from '../../components/ui'
+import AlertSettings from '../../components/finance/AlertSettings'
+import ConnectionSettings from '../../components/finance/ConnectionSettings'
+import FormulaSettings from '../../components/finance/FormulaSettings'
+import SettingsHistory from '../../components/finance/SettingsHistory'
+import type { AllSettings, Checks, FileLog, Listing } from '../../components/finance/FinanceSettings'
 import { useAuth } from '../../context/AuthContext'
-import { get, post, put } from '../../lib/api'
-
-type Values = Record<string, string | number>
-type AllSettings = Record<string, Values>
-
-type FieldDef = { key: string; label: string; help: string } & (
-  | { type: 'number'; unit: string; max?: number }
-  | { type: 'select'; options: [string, string][] }
-)
-
-const TIKTOK: FieldDef[] = [
-  { key: 'returnRate', label: 'Tỷ lệ hoàn dự phòng', type: 'number', unit: '%', max: 100, help: 'Phần GMV, khoản quyết toán và giá vốn được giả định sẽ bị hoàn. Ví dụ 5 nghĩa là trừ dự phòng 5%.' },
-  { key: 'opsRate', label: 'Phí vận hành (TSP)', type: 'number', unit: '%', max: 100, help: 'Tỷ lệ phí vận hành tính trên GMV sau hoàn.' },
-  { key: 'adsVat', label: 'VAT của ADS', type: 'number', unit: '%', max: 100, help: 'Cộng thêm vào ADS gốc để ra ADS thực chi. Để 0 nếu số ADS nhập vào đã gồm VAT.' },
-  { key: 'adsTotal', label: 'Tổng ADS nhập tay', type: 'number', unit: '₫', help: 'Dùng khi nguồn ADS là "Nhập tay": tổng chi ADS của kỳ được chia cho các ngày.' },
-  { key: 'allocation', label: 'Cách chia ADS cho các ngày', type: 'select', options: [['gmv', 'Theo GMV từng ngày'], ['equal', 'Chia đều mỗi ngày']], help: 'Áp dụng cho phần ADS không có số liệu theo ngày.' },
-  { key: 'adsSource', label: 'Nguồn ADS', type: 'select', options: [['imported', 'Đã nhập (Video + LIVE)'], ['video', 'Chỉ Video / chiến dịch'], ['live', 'Chỉ LIVE'], ['manual', 'Nhập tay']], help: 'Chọn dữ liệu ADS nào được dùng để tính P&L TikTok.' },
-  { key: 'taxPolicyScope', label: 'Phạm vi áp dụng thuế bổ sung', type: 'select', options: [['auto', 'Tự động theo ngày hiệu lực'], ['all', 'Áp dụng cho mọi ngày'], ['off', 'Tắt']], help: 'Khoản thuế giả định 0,5% trên phí nền tảng. "Tự động" chỉ áp từ ngày chính sách có hiệu lực.' },
-  { key: 'feeVatMode', label: 'Cách hiểu VAT trong phí', type: 'select', options: [['included', 'Phí đã gồm VAT'], ['excluded', 'Phí chưa gồm VAT']], help: 'Quyết định cơ sở tính thuế bổ sung: đã gồm VAT thì chia 1,1 trước khi nhân 0,5%.' },
-  { key: 'taxTreatment', label: 'Xử lý thuế bổ sung', type: 'select', options: [['settlement', 'Chỉ theo dõi, không trừ lợi nhuận'], ['reserve', 'Trừ vào lợi nhuận (dự phòng)']], help: '"Trừ" làm giảm lợi nhuận ngay; "Chỉ theo dõi" không đổi lợi nhuận gốc.' },
-]
-
-const SHOPEE: FieldDef[] = [
-  { key: 'returnRate', label: 'Tỷ lệ hoàn dự phòng', type: 'number', unit: '%', max: 100, help: 'Phần doanh thu được giả định sẽ bị hoàn, trừ ra khỏi doanh thu sau hoàn.' },
-  { key: 'agencyRate', label: 'Phí agency', type: 'number', unit: '%', max: 100, help: 'Tỷ lệ phí agency/đối tác. Để 0 nếu không dùng agency.' },
-  { key: 'agencyBase', label: 'Cơ sở tính agency', type: 'select', options: [['net-sales', 'Doanh thu sau hoàn dự phòng'], ['post-fees', 'Doanh thu sau hoàn và sau phí sàn']], help: 'Agency tính trên doanh thu nào; "sau phí sàn" không bao giờ âm.' },
-  { key: 'returnCostRecovery', label: 'Thu hồi giá vốn hàng hoàn', type: 'number', unit: '%', max: 100, help: '100 nghĩa là hàng hoàn nhập lại kho đủ, giá vốn hàng hoàn được trừ ngược 100%.' },
-  { key: 'adsVatRate', label: 'VAT của ADS Shopee', type: 'number', unit: '%', max: 100, help: 'Cộng thêm vào ADS để ra ADS thực chi.' },
-]
-
-const SHARED: FieldDef[] = [
-  { key: 'tiktokExpenseShare', label: 'Phần chi phí chung chia cho TikTok', type: 'number', unit: '%', max: 100, help: 'Chỉ áp cho khoản chi kiểu cũ "Tất cả kênh": TikTok nhận tỷ lệ này, Shopee nhận phần còn lại, Bán lẻ không nhận. Khoản chi mới nên đặt tỷ lệ riêng từng kênh.' },
-]
+import { usePeriod } from '../../context/PeriodContext'
+import { get, post } from '../../lib/api'
 
 const ROLES: [string, string, boolean][] = [
   ['admin', 'Admin (quản trị)', true], ['owner', 'Owner (chủ sở hữu)', true], ['manager', 'Manager', false], ['accountant', 'Accountant', false], ['viewer', 'Viewer', false],
 ]
 
+const panels = [
+  ['shops', 'Kết nối & shop'], ['formula', 'Công thức'], ['alerts', 'Ngưỡng cảnh báo'],
+  ['access', 'Tài khoản'], ['history', 'Lịch sử'],
+] as const
+type Panel = typeof panels[number][0]
+
 export default function SettingsPage() {
-  const q = useQuery({ queryKey: ['settings'], queryFn: () => get<AllSettings>('/settings') })
-  return (
-    <>
-      <PageHeader title="Thiết lập" subtitle="Giả định tính P&L cho từng kênh và quản lý thành viên. Thay đổi áp dụng cho mọi báo cáo tính lại sau đó." />
-      <div className="space-y-6">
-        {q.isLoading && <Spinner />}
-        <ErrorBox error={q.error} onRetry={() => q.refetch()} />
-        {q.data && (
-          <>
-            <Group id="tiktok" title="TikTok Shop" fields={TIKTOK} values={q.data.tiktok} />
-            <Group id="shopee" title="Shopee" fields={SHOPEE} values={q.data.shopee} />
-            <Group id="shared" title="Chung" fields={SHARED} values={q.data.shared} />
-          </>
-        )}
-        <Members />
-      </div>
-    </>
-  )
-}
-
-function Group({ id, title, fields, values }: { id: string; title: string; fields: FieldDef[]; values: Values | undefined }) {
-  const qc = useQueryClient()
-  const toDraft = (v: Values | undefined): Record<string, string> => Object.fromEntries(fields.map((f) => [f.key, String(v?.[f.key] ?? '')]))
-  const [draft, setDraft] = useState<Record<string, string>>(() => toDraft(values))
-  const [saved, setSaved] = useState(false)
-  const [problems, setProblems] = useState<string[]>([])
-
-  const save = useMutation({
-    mutationFn: () => {
-      const body: Values = {}
-      for (const f of fields) body[f.key] = f.type === 'number' ? Number(draft[f.key].replace(',', '.')) : draft[f.key]
-      return put<Values>(`/settings/${id}`, body)
-    },
-    onSuccess: (v) => {
-      setDraft(toDraft(v)); setSaved(true)
-      for (const k of ['settings', 'overview', 'pnl', 'tiktok', 'shopee', 'alerts', 'reports']) void qc.invalidateQueries({ queryKey: [k] })
-    },
-  })
-
-  function submit() {
-    const errs: string[] = []
-    for (const f of fields) {
-      if (f.type !== 'number') continue
-      const raw = draft[f.key].trim()
-      const n = Number(raw.replace(',', '.'))
-      if (raw === '' || Number.isNaN(n) || n < 0) errs.push(`${f.label}: nhập số không âm.`)
-      else if (f.max != null && n > f.max) errs.push(`${f.label}: không vượt quá ${f.max}${f.unit}.`)
-    }
-    setProblems(errs)
-    setSaved(false)
-    if (!errs.length) {
-      save.mutate()
-    }
+  const { me, workspace } = useAuth()
+  const { from, to } = usePeriod()
+  const [search, setSearch] = useSearchParams()
+  const tab = panels.find(([key]) => key === search.get('panel'))?.[0] ?? 'shops'
+  function open(key: Panel) {
+    const next = new URLSearchParams(search)
+    next.set('panel', key)
+    setSearch(next)
   }
-
-  const dirty = fields.some((f) => draft[f.key] !== String(values?.[f.key] ?? ''))
-  return (
-    <Card title={title} actions={<Button size="sm" loading={save.isPending} disabled={!dirty && !problems.length} onClick={submit}>Lưu thiết lập</Button>}>
-      <div className="space-y-4">
-        {saved && !dirty && <Notice tone="success">Đã lưu thiết lập {title}. Các báo cáo đang mở sẽ tính lại theo giá trị mới.</Notice>}
-        {problems.length > 0 && <Notice tone="danger"><ul className="list-disc pl-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Notice>}
-        <ErrorBox error={save.error} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          {fields.map((f) => (
-            <Field error={problemOf(problems, `${f.label}:`)} key={f.key} label={f.type === 'number' ? `${f.label} (${f.unit})` : f.label} hint={f.help}>
-              {f.type === 'number'
-                ? <input inputMode="decimal" value={draft[f.key]} onChange={(e) => { setSaved(false); setDraft({ ...draft, [f.key]: e.target.value.replace(/[^0-9.,]/g, '') }) }} />
-                : <select value={draft[f.key]} onChange={(e) => { setSaved(false); setDraft({ ...draft, [f.key]: e.target.value }) }}>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
-            </Field>
-          ))}
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<AllSettings>('/settings') })
+  const alerts = useQuery({ queryKey: ['alerts', 'settings', from, to], queryFn: () =>
+    get<Checks>('/settings/finance/alerts', { date_from: from, date_to: to }) })
+  const links = useQuery({ queryKey: ['tiktok-shops'], queryFn: () => get<Listing>('/tiktok-shop/shops') })
+  const files = useQuery({ queryKey: ['imports', 'shopee'], queryFn: () => get<FileLog>('/imports') })
+  const listed = links.data?.shops.filter(s => s.linked)
+  const missing: string[] = []
+  if (links.data && !links.data.ready) missing.push('Chưa cấu hình TikToday')
+  if (listed && !listed.some(s => s.enabled)) missing.push('Chưa có shop TikTok bật đọc')
+  if (files.data) {
+    if (!files.data.imports.some(f => f.kind === 'shopee_orders')) missing.push('Thiếu file đơn Shopee')
+    if (!files.data.imports.some(f => f.kind === 'shopee_ads')) missing.push('Thiếu file quảng cáo Shopee')
+  }
+  const rules = alerts.data && Object.values(alerts.data.rules)
+  const enabled = rules?.filter(r => r.enabled).length
+  const hits = alerts.data?.results.filter(r => r.triggered).length
+  const incomplete = alerts.data?.results.filter(r => {
+    const rule = alerts.data?.rules[r.metric]
+    return r.reason && rule?.enabled && rule.channels.includes(r.channel)
+  }).length
+  const access = workspace?.role === 'owner' ? 'Chủ sở hữu' : workspace?.role === 'admin' ? 'Quản trị viên' : workspace?.role
+  const cards = [
+    { label: 'Shop TikTok đã liên kết', value: listed?.length, text: listed ? listed.filter(s => s.enabled).length + ' shop bật đọc' : 'Chờ dữ liệu', Icon: Store, target: 'shops' },
+    { label: 'Nguồn cần bổ sung', value: files.data && links.data ? missing.length : null, text: 'TikTok và Shopee', Icon: Cable, target: 'shops' },
+    { label: 'Quy tắc đang bật', value: enabled == null ? null : enabled + ' / 6', text: 'Ngưỡng đã lưu', Icon: Settings2, target: 'alerts' },
+    { label: 'Cảnh báo theo ngưỡng', value: hits, text: incomplete ? incomplete + ' lượt chưa đủ dữ liệu' : 'Trong kỳ đang xem', Icon: BellRing, target: 'alerts' },
+  ] as const
+  return <>
+    <PageHeader title="Thiết lập tài chính" subtitle="Quản lý nguồn dữ liệu, cách tính báo cáo và các ngưỡng cần theo dõi."
+      actions={<Link className="inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm font-medium text-brand-700 hover:border-brand-300" to="/finance/alerts">
+        Tất cả cảnh báo <ArrowUpRight size={16} /></Link>} />
+    <div className="prd min-w-0 space-y-5" key={workspace?.id}>
+      <section className="relative isolate overflow-hidden rounded-2xl bg-linear-to-br from-[#102f34] via-[#164d4e] to-[#0b756a] p-4 text-white shadow-sm sm:p-5">
+        <div aria-hidden className="absolute -top-44 -right-20 -z-10 size-96 rounded-full border-[42px] border-white/5 ring-[42px] ring-white/5" />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 text-sm"><span className="size-2 shrink-0 rounded-full bg-orange-400" />
+            <b className="break-words">{workspace?.name}</b><span className="text-teal-100">/ Tài chính</span>
+          </div>
+          <button className="flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs text-teal-50" onClick={() => open('access')}>
+            <ShieldCheck size={15} />{access}<ArrowUpRight size={13} />
+          </button>
         </div>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-3">
+          {cards.map(({ label, value, text, Icon, target }) => <button key={label} onClick={() => open(target)}
+            className="flex min-w-0 flex-col justify-between rounded-xl border border-white/10 bg-white/8 p-3 text-left transition hover:bg-white/15 sm:p-4">
+            <span className="flex w-full items-start justify-between gap-1 text-xs font-medium text-teal-50">{label}<Icon size={16} className="shrink-0 text-orange-200" /></span>
+            <strong className="my-1 text-2xl tracking-tight">{value ?? '—'}</strong>
+            <span className="text-xs text-teal-100">{text}</span>
+          </button>)}
+        </div>
+      </section>
+      <div className="max-sm:[&_[role=tablist]]:flex-wrap max-sm:[&_[role=tab]]:flex-1 max-sm:[&_[role=tab]]:px-2 max-sm:[&_[role=tab]]:text-[13px]">
+        <Tabs<Panel> label="Thiết lập tài chính" value={tab} onChange={open} tabs={panels.map(([id, label]) => [id, label])} />
       </div>
-    </Card>
-  )
+      {tab === 'shops' && <>
+        {!!missing.length && <div className="flex items-start gap-2 rounded-xl border border-orange-100 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+          <CircleAlert size={18} className="mt-0.5 shrink-0" /><span>{missing.join(' · ')}</span>
+        </div>}
+        <ConnectionSettings />
+      </>}
+      <div hidden={tab !== 'formula'}>
+        {settings.isLoading && <Spinner />}<ErrorBox error={settings.error} onRetry={() => settings.refetch()} />
+        {settings.data && <FormulaSettings data={settings.data} />}
+      </div>
+      <div hidden={tab !== 'alerts'}>
+        {alerts.isLoading && <Spinner />}<ErrorBox error={alerts.error} onRetry={() => alerts.refetch()} />
+        <AlertSettings data={alerts.data} from={from} to={to} />
+      </div>
+      {tab === 'access' && <div className="space-y-4">
+        <Card title="Quyền truy cập hiện tại" description="Quyền được quản lý trên hệ thống tài khoản chung.">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="mr-auto min-w-0 break-all"><b>{me?.full_name || me?.email}</b><p className="text-xs text-ink-500">{workspace?.name}</p></div>
+            <Badge tone="green">{access}</Badge>
+            <Link className="text-sm font-semibold text-brand-700" to="/master/accounts">Quản lý tài khoản ↗</Link>
+          </div>
+        </Card>
+        <Members />
+      </div>}
+      {tab === 'history' && <SettingsHistory />}
+    </div>
+  </>
 }
 
 function Members() {

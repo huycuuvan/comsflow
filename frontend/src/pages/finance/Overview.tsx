@@ -1,85 +1,86 @@
-import { Banknote, Megaphone, Package, TrendingUp } from 'lucide-react'
+import ThresholdNotices from '../../components/finance/ThresholdNotices'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Link } from 'react-router-dom'
-import { ChannelBadge, Card, ErrorBox, Notice, PageHeader, Spinner, Stat, Table, Td, Badge } from '../../components/ui'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowUpRight, ChartNoAxesCombined, Layers3 } from 'lucide-react'
+import { ErrorBox, PageHeader, Spinner } from '../../components/ui'
 import { usePeriod } from '../../context/PeriodContext'
 import { get } from '../../lib/api'
-import { fmtNum, fmtPct, fmtVnd, profitClass } from '../../lib/format'
-import type { Overview } from '../../lib/types'
-import { SERIES } from '../../lib/chart'
+import { CHANNEL_LABEL, fmtDate, monthEnd, monthStart, shiftIso } from '../../lib/format'
+import type { Channel } from '../../lib/types'
+import type { Overview } from '../../components/finance/OverviewValues'
+import OverviewSummary from '../../components/finance/OverviewSummary'
+import OverviewTrend from '../../components/finance/OverviewTrend'
+import ChannelPerformance, { ChannelShare } from '../../components/finance/ChannelPerformance'
+import OverviewCostChart from '../../components/finance/OverviewCostChart'
+import OverviewComparison from '../../components/finance/OverviewComparison'
+import OverviewInsights from '../../components/finance/OverviewInsights'
+
+function useOverview(from: string, to: string) {
+  return useQuery({ queryKey: ['overview', from, to], queryFn: () => get<Overview>('/pnl/overview', { date_from: from, date_to: to }) })
+}
 
 export default function OverviewPage() {
   const { from, to } = usePeriod()
-  const q = useQuery({ queryKey: ['overview', from, to], queryFn: () => get<Overview>('/pnl/overview', { date_from: from, date_to: to }) })
-  const ov = q.data
-
-  const chart = ov?.channels.map((c) => ({
-    name: c.channel === 'tiktok' ? 'TikTok' : c.channel === 'shopee' ? 'Shopee' : 'Bán lẻ',
-    'Lợi nhuận': Math.round(c.profit), 'Giá vốn': Math.round(c.cogs), ADS: Math.round(c.ads), 'Chi phí bổ sung': Math.round(c.additional_expense),
+  const compare = useSearchParams()[0].get('report') === 'compare'
+  const [filter, setFilter] = useState<Channel | 'all'>('all')
+  const scope = compare ? 'all' : filter
+  const q = useOverview(from, to)
+  const length = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
+  const priorTo = shiftIso(from, -1)
+  const isFullMonth = from === monthStart(to) && to === monthEnd(to)
+  const priorFrom = isFullMonth ? monthStart(priorTo) : shiftIso(from, -length)
+  const previous = useOverview(priorFrom, priorTo)
+  const data = q.data
+  const unmatched = data?.expense_allocation.unmatched ?? []
+  const affects = (expenseChannel: string | undefined, channel: string) =>
+    channel === 'all' || !expenseChannel || expenseChannel === 'all' || expenseChannel === channel
+  const unresolved = unmatched.filter((u) => affects(u.channel, scope))
+  const channels = (data?.channels ?? []).filter((c) => scope === 'all' || c.channel === scope).map((c) => ({
+    ...c, ready: c.ready && !unmatched.some((u) => affects(u.channel, c.channel)),
   }))
-  const t = ov?.total
-
+  const old = previous.data
+  const total = scope === 'all' ? data?.total : channels[0]
+  const before = scope === 'all' ? old?.total : old?.channels.find((c) => c.channel === scope)
+  const hasData = (report?: Overview) => channels.some(({ channel }) => report?.reports[channel]?.daily.length)
+  const ready = channels.every((c) => c.ready && data?.reports[c.channel].daily.length)
   return (
     <>
-      <PageHeader title="Tổng quan" subtitle="So sánh ba kênh theo kỳ đang chọn. Số tạm tính, chưa phải tiền đã về tài khoản." />
+      <PageHeader title={compare ? 'So sánh kênh' : 'Tổng quan tài chính'} subtitle={`${fmtDate(from)} – ${fmtDate(to)} · So với ${fmtDate(priorFrom)} – ${fmtDate(priorTo)}`}
+        actions={<Link to={compare ? '/finance' : '/finance?report=compare'} className="inline-flex items-center gap-2 rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm font-semibold hover:border-brand-500">
+          <ChartNoAxesCombined size={16} />{compare ? 'Tổng quan' : 'So sánh kênh'} <ArrowUpRight size={15} />
+        </Link>} />
       {q.isLoading && <Spinner />}
       <ErrorBox error={q.error} onRetry={() => q.refetch()} />
-      {ov && t && (
-        <div className="space-y-6">
-          {!ov.all_ready && (
-            <Notice tone="warning">
-              Một số kênh còn thiếu dữ liệu hoặc giá vốn nên lợi nhuận chưa phải kết quả chốt.{' '}
-              <Link to="/finance/alerts" className="font-medium underline">Xem cảnh báo</Link>
-            </Notice>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Stat label="GMV / Doanh thu" icon={Banknote} info="Doanh thu của ba kênh trong kỳ, đơn vị đồng. TikTok và Shopee theo file đã nhập, bán lẻ theo đơn Hoàn thành." value={fmtVnd(t.gmv)} sub={`${fmtNum(t.orders)} đơn`} />
-            <Stat label="Giá vốn" icon={Package} info="Tổng giá vốn của hàng đã tính doanh thu, theo bảng giá vốn. Đơn vị đồng." value={fmtVnd(t.cogs)} sub={t.gmv ? `${fmtPct(t.cogs / t.gmv)} GMV` : undefined} />
-            <Stat label="ADS + chi phí bổ sung" icon={Megaphone} info="Chi phí quảng cáo cộng định phí và biến phí đã duyệt được phân bổ cho kỳ. Đơn vị đồng." value={fmtVnd(t.ads + t.additional_expense)} sub={`ADS ${fmtVnd(t.ads)}`} />
-            <Stat label="Lợi nhuận điều chỉnh" icon={TrendingUp} info="Lợi nhuận sau giá vốn, phí, quảng cáo và chi phí bổ sung. Là số tạm tính khi còn kênh thiếu dữ liệu." value={fmtVnd(t.profit)} tone={t.profit >= 0 ? 'good' : 'bad'} sub={t.gmv ? `${fmtPct(t.profit / t.gmv)} GMV` : undefined} />
+      {data && total && <div className="min-w-0 space-y-4">
+        {!compare && <div className="flex flex-wrap items-center justify-between gap-2">
+          <nav aria-label="Lọc kênh bán" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-ink-100 p-1 sm:flex sm:w-auto">
+            {(['all', 'tiktok', 'shopee', 'retail'] as const).map((key) =>
+              <button key={key} aria-pressed={scope === key} onClick={() => setFilter(key)}
+                className={'flex min-h-9 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition ' + (scope === key ? 'bg-white text-brand-700 shadow-sm' : 'text-ink-600 hover:bg-white/60')}>
+                {key === 'all' && <Layers3 size={15} />}{CHANNEL_LABEL[key]}
+              </button>)}
+          </nav>
+          <a href="#finance-checks" className={'rounded-full px-3 py-1.5 text-xs font-medium ' + (!hasData(data) || !ready ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800')}>
+            {!hasData(data) ? 'Chưa có dữ liệu' : ready ? 'Đủ dữ liệu' : 'Tạm tính · Kiểm tra dữ liệu ↓'}
+          </a>
+        </div>}
+        {previous.isError && <ErrorBox error={previous.error} onRetry={() => previous.refetch()} />}
+        {!compare && <>
+          <OverviewSummary total={total} before={hasData(old) ? before : undefined} available={hasData(data)} scope={scope} to={to} ready={ready} />
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(310px,1fr)]">
+            <OverviewTrend data={data} channels={channels} key={from + to} />
+            <ChannelShare channels={data.channels} scope={scope} onSelect={setFilter} data={data} />
           </div>
-          <Card title="So sánh kênh" padded={false}>
-            <Table head={[{ label: 'Kênh' }, { label: 'Trạng thái' }, { label: 'GMV', right: true }, { label: 'Giá vốn', right: true }, { label: 'ADS', right: true }, { label: 'Phí/vận hành', right: true }, { label: 'LN gốc', right: true }, { label: 'Chi phí bổ sung', right: true }, { label: 'LN điều chỉnh', right: true }]}>
-              {ov.channels.map((c) => (
-                <tr key={c.channel}>
-                  <Td><ChannelBadge channel={c.channel} /></Td>
-                  <Td>{c.ready ? <Badge tone="green">Đủ dữ liệu</Badge> : <Badge tone="amber" >Thiếu dữ liệu</Badge>}</Td>
-                  <Td right>{fmtNum(c.gmv)}</Td><Td right>{fmtNum(c.cogs)}</Td><Td right>{fmtNum(c.ads)}</Td>
-                  <Td right>{fmtNum(c.fees + c.other_direct)}</Td><Td right>{fmtNum(c.profit_base)}</Td><Td right>{fmtNum(c.additional_expense)}</Td>
-                  <Td right className={`font-semibold ${profitClass(c.profit)}`}>{fmtNum(c.profit)}</Td>
-                </tr>
-              ))}
-              <tr className="bg-ink-50 font-semibold">
-                <Td>Tổng</Td><Td /><Td right>{fmtNum(t.gmv)}</Td><Td right>{fmtNum(t.cogs)}</Td><Td right>{fmtNum(t.ads)}</Td>
-                <Td right>{fmtNum(t.fees + t.other_direct)}</Td><Td right>{fmtNum(t.profit_base)}</Td><Td right>{fmtNum(t.additional_expense)}</Td>
-                <Td right className={profitClass(t.profit)}>{fmtNum(t.profit)}</Td>
-              </tr>
-            </Table>
-          </Card>
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card title="Cơ cấu theo kênh (VND)">
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chart}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" /><YAxis tickFormatter={(v) => `${Math.round(v / 1_000_000)}tr`} /><Tooltip formatter={(v) => fmtVnd(Number(v))} /><Legend />
-                    <Bar dataKey="Lợi nhuận" fill={SERIES[0]} radius={[4, 4, 0, 0]} /><Bar dataKey="Giá vốn" fill={SERIES[1]} radius={[4, 4, 0, 0]} /><Bar dataKey="ADS" fill={SERIES[2]} radius={[4, 4, 0, 0]} /><Bar dataKey="Chi phí bổ sung" fill={SERIES[3]} radius={[4, 4, 0, 0]} /></BarChart>
-                </ResponsiveContainer>
-              </div>
-            </Card>
-            <Card title="Cảnh báo theo kênh">
-              <ul className="space-y-2 text-sm">
-                {ov.channels.flatMap((c) => c.warnings.map((w) => ({ c: c.channel, w }))).slice(0, 8).map((x, i) => (
-                  <li key={i} className="flex items-start gap-2"><ChannelBadge channel={x.c} /><span className="text-ink-700">{x.w}</span></li>
-                ))}
-                {ov.expense_allocation.unmatched.slice(0, 4).map((u, i) => (
-                  <li key={`u${i}`} className="flex items-start gap-2"><Badge tone="amber">Chi phí</Badge><span className="text-ink-700">{u.name}: {u.reason ?? 'thiếu căn cứ phân bổ'}</span></li>
-                ))}
-                {ov.channels.every((c) => c.warnings.length === 0) && ov.expense_allocation.unmatched.length === 0 && <li className="text-ink-500">Không có cảnh báo trong kỳ.</li>}
-              </ul>
-            </Card>
-          </div>
-        </div>
-      )}
+        </>}
+        {compare && !ready && <a className="block rounded-xl bg-amber-50 p-3 text-sm text-amber-900" href="#finance-checks">Lợi nhuận tạm tính · Xem dữ liệu cần kiểm tra ↓</a>}
+        <ChannelPerformance channels={channels} data={data} old={old} onSelect={compare ? undefined : setFilter} />
+        {!compare && total.profit == null && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Chưa đủ ADS để tính lợi nhuận và cơ cấu chi phí. Xem <a className="underline" href="#finance-checks">nguồn cần bổ sung</a>.</p>}
+        {!compare && total.profit != null && <OverviewCostChart total={total} available={hasData(data)} channels={channels} />}
+        <OverviewComparison channels={channels} data={data} compare={compare} />
+        <ThresholdNotices channel={scope} />
+        <OverviewInsights channels={channels} unmatched={unresolved} data={data} />
+      </div>}
     </>
   )
 }

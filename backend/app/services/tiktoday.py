@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Iterator
 
 import httpx
@@ -15,6 +16,7 @@ from fastapi import HTTPException
 
 from ..core.config import get_settings
 from ..engines import production_sales as sales
+from ..engines import tiktok_costs
 
 VN_TZ = timezone(timedelta(hours=7))
 PAGE_SIZE = 100
@@ -36,6 +38,67 @@ def _retry_after(res: httpx.Response) -> float | None:
         return min(float(res.headers.get("Retry-After", "1")), 30.0)
     except (ValueError, AttributeError):
         return None
+
+
+def _vnd(value):
+    try:
+        number = Decimal(str(value))
+        if number.is_finite() and number == number.to_integral_value() and abs(number) < 2**53:
+            return int(number)
+    except InvalidOperation:
+        pass
+    raise TikTodayError("Số tiền TikToday không hợp lệ hoặc không phải số nguyên VND.")
+
+
+def finance_pages(client, path, field, params):
+    """Follow opaque TikToday tokens. Never present an incomplete statement as final."""
+    seen, rows = set(), []
+    count = None
+    totals = {}
+    checks = {"total_settlement_amount": "settlement_amount"} if field == "transactions" else {}
+    if path.endswith("/unsettled"):
+        checks = {"sum_est_settlement_amount": "est_settlement_amount", "sum_est_revenue_amount": "est_revenue_amount"}
+    identifiers = set()
+    for _ in range(100):
+        data = client._call("GET", path, params={**params, "page_size": PAGE_SIZE})
+        if not isinstance(data, dict) or not isinstance(data.get(field), list):
+            raise TikTodayError("TikToday chưa trả danh sách hợp lệ. Hãy thử lại sau.")
+        if not all(isinstance(row, dict) for row in data[field]):
+            raise TikTodayError("TikToday trả dòng dữ liệu không hợp lệ.")
+        if data.get("total_count") is not None:
+            if count is not None and count != str(data["total_count"]):
+                raise TikTodayError("Số dòng thay đổi khi tải. Hãy đọc lại sao kê.")
+            count = str(data["total_count"])
+        for control, column in checks.items():
+            if data.get(control) is not None:
+                amount = _vnd(data[control])
+                if column in totals and totals[column] != amount:
+                    raise TikTodayError("Tổng tiền thay đổi khi tải. Hãy đọc lại sao kê.")
+                totals[column] = amount
+        for row in data[field]:
+            identity = row.get("id") or row.get("transaction_id")
+            if identity is not None:
+                if str(identity) in identifiers:
+                    raise TikTodayError("Dữ liệu bị trùng giữa các trang. Hãy đọc lại sao kê.")
+                identifiers.add(str(identity))
+        rows.extend(data[field])
+        token = data.get("next_page_token")
+        if not token:
+            if count is not None and count != str(len(rows)):
+                raise TikTodayError("Số dòng chưa khớp TikToday. Chưa thể đối chiếu.")
+            for column, amount in totals.items():
+                if column == "est_revenue_amount":
+                    actual = sum(_vnd(r[column]) for r in rows if r.get(column) is not None)
+                    if amount != actual:
+                        raise TikTodayError("Doanh thu tạm tính không khớp tổng TikToday.")
+                elif amount != sum(_vnd(r.get(column)) for r in rows):
+                    raise TikTodayError("Tổng giao dịch không khớp số quyết toán TikToday.")
+            return rows
+        if not isinstance(token, str) or token in seen:
+            raise TikTodayError("TikToday trả lặp trang. Hãy tải lại sao kê.")
+        seen.add(token)
+        params = {**params, "page_token": token}
+    raise TikTodayError("Vượt giới hạn 100 trang. Chưa thể xác nhận đủ dữ liệu.")
 
 
 class Client:
@@ -86,17 +149,68 @@ class Client:
         """One product with its colours and sizes (the search result does not carry them)."""
         return self._call("GET", f"/shop/v1/shops/{shop_id}/products/{product_id}") or {}
 
-    def statements(self, shop_id: str) -> dict:
-        return self._call("GET", f"/shop/v1/shops/{shop_id}/finance/statements",
-                          params={"sort_field": "statement_time", "sort_order": "DESC", "page_size": PAGE_SIZE}) or {}
+    def statements(self, shop_id: str, **period: int) -> dict:
+        rows = finance_pages(self, f"/shop/v1/shops/{shop_id}/finance/statements", "statements",
+                             {"sort_field": "statement_time", "sort_order": "DESC", **period})
+        for row in rows:
+            _vnd(row.get("settlement_amount"))
+            if row.get("currency", "VND") != "VND" or not str(row.get("id", "")).isdigit():
+                raise TikTodayError("Không xác định được mã sao kê hoặc đơn vị VND.")
+        return {"statements": rows}
 
     def statement_transactions(self, shop_id: str, statement_id: str) -> dict:
-        return self._call("GET", f"/shop/v1/shops/{shop_id}/finance/statements/{statement_id}/transactions",
-                          params={"sort_field": "order_create_time", "page_size": PAGE_SIZE}) or {}
+        raw = finance_pages(self, f"/shop/v1/shops/{shop_id}/finance/statements/{statement_id}/transactions",
+                            "transactions", {"sort_field": "order_create_time"})
+        if not raw or any(r.get("settlement_amount") in (None, "") or r.get("currency", "VND") != "VND" for r in raw):
+            raise TikTodayError("Thiếu giao dịch hoặc số quyết toán VND. Hãy kiểm tra lại sao kê.")
+        for row in raw:
+            for key in ("settlement_amount", "fee_tax_amount", "revenue_amount", "shipping_cost_amount", "adjustment_amount"):
+                if row.get(key) is not None:
+                    _vnd(row[key])
+            if row.get("type") == "ORDER" and row.get("revenue_amount") is None:
+                raise TikTodayError("Giao dịch thiếu doanh thu. Chưa thể kiểm tra phí.")
+        return {"transactions": raw}
+
+    def unsettled_period(self, shop_id: str, since: int, until: int) -> list[dict]:
+        return finance_pages(self, f"/shop/v1/shops/{shop_id}/finance/unsettled", "transactions",
+                             {"sort_field": "order_create_time", "sort_order": "ASC",
+                              "search_time_ge": since, "search_time_lt": until})
 
     def unsettled(self, shop_id: str) -> dict:
         return self._call("GET", f"/shop/v1/shops/{shop_id}/finance/unsettled",
                           params={"sort_field": "order_create_time", "sort_order": "DESC", "page_size": PAGE_SIZE}) or {}
+
+    def cancellations(self, shop_id: str, since: datetime, until: datetime):
+        # An order cancelled in the period can have been updated again afterwards.
+        # Read up to now, then filter on cancel_time, never on the last update day.
+        params = {"page_size": PAGE_SIZE, "sort_field": "update_time", "sort_order": "ASC"}
+        body = {"order_status": "CANCELLED", "update_time_ge": int(since.timestamp()),
+                "update_time_lt": int(until.timestamp())}
+        tokens, ids, expected = set(), set(), None
+        for _ in range(500):
+            data = self._call("POST", f"/shop/v1/shops/{shop_id}/orders/search", params=params, json=body)
+            if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
+                raise TikTodayError("Danh sách đơn hủy chưa hợp lệ.")
+            if data.get("total_count") is not None:
+                if expected is not None and expected != str(data["total_count"]):
+                    raise TikTodayError("Số đơn hủy thay đổi trong lúc tải.")
+                expected = str(data["total_count"])
+            for order in data["orders"]:
+                oid = str(order.get("id") or "")
+                if not oid or oid in ids or order.get("status") != "CANCELLED":
+                    raise TikTodayError("Đơn hủy trùng mã hoặc sai trạng thái.")
+                ids.add(oid)
+                yield order
+            token = data.get("next_page_token")
+            if not token:
+                if expected is not None and str(len(ids)) != expected:
+                    raise TikTodayError("Chưa đọc đủ đơn hủy.")
+                return
+            if not isinstance(token, str) or token in tokens:
+                raise TikTodayError("Trang đơn hủy bị lặp.")
+            tokens.add(token)
+            params = {**params, "page_token": token}
+        raise TikTodayError("Quá nhiều trang đơn hủy.")
 
     def orders(self, shop_id: str, since: datetime, until: datetime, max_pages: int = 20) -> tuple[list[dict], bool]:
         """Orders created in [since, until). The flag is False when ``max_pages`` stopped the reading early."""
@@ -227,8 +341,58 @@ def variant_rows(product: dict, color_maps: dict, known: set[tuple[str, str, str
 
 FEE_LABELS = {
     "platform_commission_amount": "Hoa hồng sàn", "transaction_fee_amount": "Phí giao dịch", "vn_fix_infrastructure_fee": "Phí hạ tầng",
-    "affiliate_commission_amount": "Hoa hồng affiliate", "affiliate_ads_commission_amount": "Hoa hồng quảng cáo affiliate",
-    "affiliate_partner_commission_amount": "Hoa hồng đối tác affiliate",
+    "affiliate_commission_amount": "Hoa hồng liên kết", "affiliate_ads_commission_amount": "Hoa hồng quảng cáo liên kết",
+    "affiliate_partner_commission_amount": "Hoa hồng đối tác", "tap_shop_ads_commission": "Hoa hồng quảng cáo đối tác",
+    "flash_sales_service_fee_amount": "Dịch vụ Flash Sale", "gmv_max_coupon_fee": "Voucher GMV Max",
+    "sfp_service_fee_amount": "Phí dịch vụ miễn phí vận chuyển",
+    "shipping_fee_guarantee_service_fee": "Phí dịch vụ bảo đảm vận chuyển",
+    "failed_delivery_shipping_fee": "Phí giao hàng thất bại",
+    "buyer_fault_return_shipping_fee": "Phí trả hàng do lỗi người mua",
+    "affiliate_commission_deposit": "Tạm giữ hoa hồng liên kết",
+    "affiliate_commission_release": "Hoàn tạm giữ hoa hồng liên kết",
+    "refund_administration_fee_amount": "Phí quản lý hoàn tiền",
+    "tsp_commission_amount": "Hoa hồng đối tác dịch vụ TSP",
+    "external_affiliate_marketing_fee_amount": "Phí tiếp thị liên kết bên ngoài",
+    "gmv_max_ad_fee_amount": "Quảng cáo GMV Max",
+    "cps_shop_ads_commission_tax_amount": "Thuế quảng cáo GMV Max",
+    "vat_amount": "Thuế GTGT", "pit_amount": "Thuế TNCN", "voucher_xtra_service_fee_amount": "Phí dịch vụ Voucher Xtra",
+}
+SHIPPING_LABELS = {
+    "actual_shipping_fee_amount": "Phí vận chuyển thực tế",
+    "shipping_fee_discount_amount": "Chiết khấu vận chuyển của sàn",
+    "customer_paid_shipping_fee_amount": "Khách trả phí vận chuyển",
+    "return_shipping_fee_amount": "Phí vận chuyển trả hàng",
+    "return_shipping_label_fee_amount": "Phí nhãn vận chuyển hàng trả",
+    "failed_delivery_subsidy_amount": "Trợ cấp giao hàng thất bại",
+    "logistics_service_fee": "Phí vận hành logistic",
+    "free_return_subsidy_amount": "Trợ cấp trả hàng miễn phí",
+    "shipping_fee_guarantee_reimbursement": "Bồi hoàn bảo đảm vận chuyển",
+    "replacement_shipping_fee_amount": "Phí vận chuyển hàng thay thế",
+    "exchange_shipping_fee_amount": "Phí vận chuyển đổi hàng",
+    "shipping_insurance_fee_amount": "Bảo hiểm vận chuyển",
+    "return_shipping_fee_paid_buyer_amount": "Phí trả hàng do người mua trả",
+}
+ADJUSTMENT_LABELS = {
+    "CHARGE_BACK": "Truy thu do tranh chấp thanh toán",
+    "DEDUCTIONS_INCURRED_BY_SELLER": "Bồi thường do khách không hài lòng",
+    "PLATFORM_PENALTY": "Phạt vi phạm chính sách",
+    "REBATE": "Hoàn phí giới thiệu",
+    "COFUNDED_CREATOR_REWARDS": "Đồng tài trợ thưởng nhà sáng tạo",
+    "FBT_WAREHOUSE_SERVICE_FEE": "Phí dịch vụ kho FBT",
+    "SAMPLE_SHIPPING_FEE": "Phí vận chuyển hàng mẫu",
+    "SELLER_MISSION_REWARD": "Thưởng nhiệm vụ nhà bán hàng",
+    "STAMP_DUTY": "Thuế tem",
+    "LOGISTICS_REIMBURSEMENT": "Bồi thường vận chuyển và kho vận",
+    "CUSTOMER_SERVICE_COMPENSATION": "Bồi thường dịch vụ khách hàng",
+    "SHIPPING_FEE_COMPENSATION": "Bồi thường phí vận chuyển",
+    "SHIPPING_FEE_ADJUSTMENT": "Điều chỉnh phí vận chuyển",
+    "SHIPPING_FEE_REBATE": "Hoàn phí vận chuyển",
+    "PLATFORM_COMMISSION_ADJUSTMENT": "Điều chỉnh hoa hồng sàn",
+    "PLATFORM_COMMISSION_COMPENSATION": "Bồi hoàn hoa hồng sàn",
+    "PROMOTION_ADJUSTMENT": "Điều chỉnh khuyến mãi",
+    "PLATFORM_COMPENSATION": "Bồi thường từ sàn",
+    "PLATFORM_REIMBURSEMENT": "Hoàn trả từ sàn",
+    "OTHER_ADJUSTMENT": "Điều chỉnh khác",
 }
 
 
@@ -245,13 +409,62 @@ def statement_rows(data: dict) -> list[dict]:
 def transaction_rows(data: dict) -> list[dict]:
     out = []
     for t in data.get("transactions") or []:
-        fees = [{"name": FEE_LABELS.get(k, k), "amount": _num(v)}
-                for group in (t.get("fee_tax_breakdown") or {}).values() if isinstance(group, dict)
-                for k, v in group.items() if _num(v)]
-        out.append({"type": t.get("type") or "", "order_id": str(t.get("order_id") or ""), "date": _day(t.get("order_create_time")),
+        fees = []
+        breakdown = t.get("fee_tax_breakdown") or {}
+        for section in ("fee", "tax"):
+            for k, v in (breakdown.get(section) or {}).items():
+                # Reference amounts before withholding explain the commission, not another charge.
+                if k.endswith("_before_pit") or isinstance(v, (dict, list)) or v in (None, ""):
+                    continue
+                amount = _vnd(v)
+                if amount:
+                    name = FEE_LABELS.get(k, k if tiktok_costs.is_advance(k) else "Phí chưa xác định · " + k)
+                    fees.append({"name": name, "amount": amount})
+        shipping = t.get("shipping_cost_breakdown") or {}
+        parts = {name: _vnd(shipping[k]) for k, name in SHIPPING_LABELS.items() if shipping.get(k) not in (None, "")}
+        for k, v in shipping.items():
+            if k in SHIPPING_LABELS or k == "supplementary_component" or isinstance(v, (dict, list)) or v in (None, ""):
+                continue
+            if amount := _vnd(v):
+                parts["Vận chuyển chưa xác định · " + k] = amount
+        # The refund is included in customer-paid shipping. Split only when its sign and parent are known.
+        refund = (shipping.get("supplementary_component") or {}).get("refunded_customer_shipping_fee_amount")
+        if refund not in (None, "") and _vnd(refund) and "Khách trả phí vận chuyển" in parts:
+            credit = -abs(_vnd(refund))
+            parts["Khách trả phí vận chuyển"] -= credit
+            parts["Hoàn phí vận chuyển cho khách"] = credit
+        kind = t.get("type") or ""
+        out.append({"type": kind, "transactionId": str(t.get("id") or t.get("adjustment_id") or ""),
+                    "order_id": str(t.get("order_id") or t.get("adjustment_order_id") or ""),
+                    "date": _day(t.get("order_create_time")), "shippingParts": parts,
+                    "adjustmentLabel": ADJUSTMENT_LABELS.get(kind),
                     "fee": _num(t.get("fee_tax_amount")), "fees": fees,
                     "seller_discount": _num((t.get("revenue_breakdown") or {}).get("seller_discount_amount")), **_amounts(t)})
     return out
+
+
+def operating_transactions(data):
+    """Reconcile the original statement and report only amounts attributable to operations."""
+    rows = transaction_rows(data)
+    source_total = sum(row["settlement"] for row in rows)
+    result = []
+    for row in rows:
+        if tiktok_costs.is_advance(row["type"]):
+            continue
+        kept, ads = [], {}
+        removed = 0
+        for part in row["fees"]:
+            name, amount = part["name"], part["amount"]
+            if tiktok_costs.is_advance(name):
+                removed += amount
+            elif row["type"] == "ORDER" and name in ("Quảng cáo GMV Max", "Thuế quảng cáo GMV Max"):
+                ads[name] = ads.get(name, 0) + amount
+            else:
+                kept.append(part)
+        # Reclassify embedded ADS without changing the order settlement.
+        result.append({**row, "fees": kept, "adsParts": ads, "fee": row["fee"] - removed - sum(ads.values()),
+                       "settlement": row["settlement"] - removed})
+    return result, source_total
 
 
 def read_each(shops: list[dict], read) -> list[dict]:
@@ -282,4 +495,5 @@ def shop_statements(shops: list[dict]) -> dict:
 def shop_transactions(shop_id: str, statement_id: str) -> dict:
     with connect() as client:
         data = client.statement_transactions(shop_id, statement_id)
-        return {"transactions": transaction_rows(data), "complete": not data.get("next_page_token"), "quota_left": client.quota_left}
+        return {"transactions": transaction_rows(data),
+                "complete": not data.get("next_page_token"), "quota_left": client.quota_left}
