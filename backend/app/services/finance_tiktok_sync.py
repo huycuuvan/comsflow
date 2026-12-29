@@ -129,7 +129,7 @@ def _bill(client, shop, statement, seen):
     header = {column: int(round(tt._num(statement.get(field)))) for column, field in (
         ("fee_amount", "fee_amount"), ("revenue_amount", "revenue_amount"),
         ("shipping_amount", "shipping_cost_amount"), ("adjustment_amount", "adjustment_amount"))}
-    return {"id": sid, "source": source, "net": net, "lines": lines, "count": len(raw),
+    return {"id": sid, "source": source, "net": net, "lines": lines, "count": len(raw), "statement": statement,
             "payment": statement.get("payment_status") or "", "header": header,
             "revenue": sum(t["revenue"] for t in lines),
             "review": len(result["unknown"]) + len(result.get("audit", {}).get("review", []))}
@@ -171,6 +171,37 @@ def read_bills(client, shop, since, until, seen, statement_ids):
         statement_ids.add(str(bill["id"]))
         out.setdefault(tt._day(when), []).append(_bill(client, shop, bill, seen))
     return out
+
+
+def sync_payouts(db, ctx, start, end):
+    """Read the statements paid in a period and record their transfers. Only statement lists are read, so it costs a
+    call or two per shop and month; orders and transactions are not read again."""
+    ws = ctx.workspace_id
+    days = _days(start, end)
+    if len(days) > 366:
+        raise HTTPException(422, "Mỗi lần lấy tối đa 1 năm. Hãy chọn kỳ ngắn hơn.")
+    shops = linked_shops(db, ws)
+    # A statement is paid within a day of being issued: start a little early to catch those paid on the first days.
+    first = datetime.fromisoformat(days[0]).replace(tzinfo=tt.VN_TZ) - timedelta(days=3)
+    last = datetime.fromisoformat(days[-1]).replace(tzinfo=tt.VN_TZ) + timedelta(days=1)
+    found = {}
+    try:
+        with tt.connect() as client:
+            for shop in shops:
+                found[shop], since = [], first
+                while since < last:
+                    until = min(since + timedelta(days=31), last)
+                    found[shop] += client.statements(shop, statement_time_ge=int(since.timestamp()),
+                                                     statement_time_lt=int(until.timestamp()))["statements"]
+                    since = until
+        count = sum(store.save_payments(db, ws, shop, rows) for shop, rows in found.items())
+    except tt.TikTodayError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        raise HTTPException(422, "TikToday trả dữ liệu chưa đúng cấu trúc. Chưa ghi thay đổi.") from None
+    audit(db, ctx, "finance.tiktok.payouts", "tiktok_payment", f"{days[0]}..{days[-1]}", {"statements": count})
+    db.commit()
+    return {"statements": count}
 
 
 def _read(client, shop, days, now):

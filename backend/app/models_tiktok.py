@@ -162,6 +162,19 @@ class TikTokPending(WorkspaceScoped, Base):
     components: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), default=None)  # fees, shipping, adjustment
 
 
+class TikTokPayment(WorkspaceScoped, Base):
+    """The transfer TikTok made (or will make) for a statement. Statements paid together share ``payment_id``."""
+    __tablename__ = "tt_payments"
+    __table_args__ = (PrimaryKeyConstraint("workspace_id", "shop_id", "statement_id"),
+                      Index("ix_tt_payments_day", "workspace_id", "paid_day"))
+    shop_id: Mapped[str] = mapped_column(String(32))
+    statement_id: Mapped[str] = mapped_column(String(32))
+    payment_id: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(40), default="")
+    paid_day: Mapped[date | None] = mapped_column(Date, default=None)
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
 class TikTokSyncDay(WorkspaceScoped, Base):
     """What has been read: a day with no order or statement is still a day that was read."""
     __tablename__ = "tt_sync_days"

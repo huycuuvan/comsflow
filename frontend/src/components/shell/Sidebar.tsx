@@ -12,7 +12,7 @@ import { ROLE_LABEL, initialOf } from './account'
 import wordmark from '../../assets/comsnex-wordmark-white.png'
 
 const CAT_ICON: Record<string, LucideIcon> = { warehouse: Package, sales: ShoppingCart, finance: Wallet, admin: Database }
-const HEADING = 'px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500'
+const HEADING = 'px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-amber-300'
 const ROW = 'flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition'
 const ROW_ON = 'bg-brand-50 font-semibold text-brand-700'
 const ROW_OFF = 'text-ink-700 hover:bg-muted hover:text-ink-900'

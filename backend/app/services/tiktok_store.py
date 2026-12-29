@@ -19,7 +19,7 @@ from ..core.config import get_settings
 from ..engines.common import date_range
 from ..engines.tiktok_orders import _province
 from ..models_tiktok import (TikTokOrder, TikTokOrderItem, TikTokPending, TikTokStatement, TikTokSyncDay,
-                             TikTokTransaction)
+                             TikTokPayment, TikTokTransaction)
 from . import tiktoday as tt
 
 ORDERS, BILLS = "orders", "bills"
@@ -175,7 +175,32 @@ def save_bills(db: Session, ws: UUID, shop: str, day: str, bills: list[dict], at
     for model, rows in ((TikTokStatement, statements), (TikTokTransaction, lines)):
         if rows:
             db.execute(insert(model), rows)
+    save_payments(db, ws, shop, [b["statement"] for b in bills if "statement" in b])
     _mark(db, ws, shop, BILLS, on, at)
+
+
+def save_payments(db: Session, ws: UUID, shop: str, statements: list[dict]) -> int:
+    """Record the transfer of each statement as TikTok reports it now; a later read updates it."""
+    rows = [{"workspace_id": ws, "shop_id": shop, "statement_id": _text(s["id"], 32), "payment_id": _text(s.get("payment_id"), 64),
+             "status": _text(s.get("payment_status"), 40), "amount": _money(tt._num(s.get("settlement_amount"))),
+             "paid_day": date.fromisoformat(tt._day(s["payment_time"])) if s.get("payment_time") else None}
+            for s in statements]
+    if rows:
+        made = upsert(TikTokPayment).values(rows)
+        db.execute(made.on_conflict_do_update(index_elements=["workspace_id", "shop_id", "statement_id"],
+                                              set_={c: made.excluded[c] for c in ("payment_id", "status", "amount", "paid_day")}))
+    return len(rows)
+
+
+def payouts(db: Session, ws: UUID, first: date, last: date) -> list[dict]:
+    """One row per transfer paid in [first, last]: all the statements TikTok paid together, added up."""
+    P = TikTokPayment
+    day = func.max(P.paid_day)
+    q = (select(P.shop_id, P.payment_id, day.label("day"), func.sum(P.amount).label("amount"), func.count().label("statements"))
+         .where(P.workspace_id == ws, P.payment_id != "", P.status != "ACCUMULATING")
+         .group_by(P.shop_id, P.payment_id).having(day >= first, day <= last).order_by(day, P.payment_id))
+    return [{"shop": r.shop_id, "id": r.payment_id, "day": r.day, "amount": int(r.amount), "statements": r.statements}
+            for r in db.execute(q) if r.amount > 0]
 
 
 # ---------------------------------------------------------------- what has been read

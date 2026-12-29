@@ -37,7 +37,7 @@ function Branch({ item, path, close }: { item: Item; path: string; close: () => 
   if (item.path) return (
     <Link to={item.path} onClick={close} aria-current={active ? 'page' : undefined}
       className={row + (active ? ' bg-brand-50 font-semibold text-brand-700' : ' font-medium text-ink-700 hover:bg-muted hover:text-ink-900')}>
-      <span aria-hidden className={active ? 'text-brand-600' : 'text-ink-300'}>•</span>{item.label}
+      <span aria-hidden className={active ? 'text-brand-500' : 'text-ink-300'}>•</span>{item.label}
     </Link>
   )
   return (
@@ -45,8 +45,8 @@ function Branch({ item, path, close }: { item: Item; path: string; close: () => 
       <button type="button" aria-expanded={expanded} onClick={() => {
         setExpanded(!expanded)
         try { sessionStorage.setItem(key, String(!expanded)) } catch { /* Bộ nhớ bị khóa */ }
-      }} className={row + ' font-semibold hover:bg-muted ' + (active ? 'text-brand-700' : 'text-ink-900')}>
-        {Icon && <Icon size={16} className={active ? 'text-brand-700' : 'text-ink-500'} />} {item.label}
+      }} className={row + ' font-semibold hover:bg-muted ' + (active ? 'text-amber-300' : 'text-ink-900')}>
+        {Icon && <Icon size={16} className={active ? 'text-amber-300' : 'text-ink-500'} />} {item.label}
         <ChevronDown size={14} className={'ml-auto text-ink-300 ' + (expanded ? '' : '-rotate-90')} />
       </button>
       {expanded && <div className="ml-3 border-l border-ink-100 pl-1.5">
@@ -64,7 +64,7 @@ export default function FinanceSidebar({ onClose }: { onClose: () => void }) {
   return (
     <div className="space-y-2">
       <Link to="/" onClick={onClose} className="flex min-h-10 items-center gap-2.5 rounded-lg border border-ink-200 bg-white px-3 py-2 text-[13px] font-semibold text-ink-700 transition hover:bg-subtle"><ArrowLeft size={16} aria-hidden /> Tất cả phân hệ</Link>
-      <div className="border-b border-ink-100 px-2 pb-3 pt-1 text-lg font-bold text-ink-900">Tài chính <span className="text-brand-600">/</span> P&amp;L</div>
+      <div className="border-b border-ink-100 px-2 pb-3 pt-1 text-lg font-bold text-ink-900">Tài chính <span className="text-amber-300">/</span> P&amp;L</div>
       {menu.map((item) => <Branch key={item.label + path} item={item} path={path} close={onClose} />)}
     </div>
   )

@@ -54,13 +54,13 @@ export default function ReturnsShell() {
   const sidebar = (
     <aside className="sidebar-brand flex h-full w-60 shrink-0 flex-col border-r border-ink-100 px-3 pb-4 pt-6" aria-label="Điều hướng Hàng hoàn">
       <Link to="/returns" className="mb-8 flex items-center gap-2.5 px-0.5" aria-label="ComsNex, về tổng quan">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-brand-50 text-white"><PackageOpen className="h-5 w-5" aria-hidden /></span>
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-brand-100 text-white"><PackageOpen className="h-5 w-5" aria-hidden /></span>
         <span className="min-w-0 leading-tight"><b className="block text-[17px] font-bold tracking-[-0.05em] text-ink-900">ComsNex</b><small className="block text-[8px] font-semibold uppercase tracking-[0.18em] text-ink-500">Return operations</small></span>
       </Link>
       <nav aria-label="Điều hướng chính" className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         {groups.map((g) => (
           <div key={g.label} className="mb-2">
-            {g.label && <div className="px-3 pb-2 pt-3 text-[9px] font-semibold uppercase tracking-[0.13em] text-ink-500">{g.label}</div>}
+            {g.label && <div className="px-3 pb-2 pt-3 text-[9px] font-semibold uppercase tracking-[0.13em] text-amber-300">{g.label}</div>}
             {g.items.map((n) => {
               const I = n.icon
               const on = here?.to === n.to

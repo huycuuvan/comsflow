@@ -18,7 +18,7 @@ def _line_costs(items, revenue, resolver, mapping):
         code = mapping.get(item["pid"]) or order_code(item["product"], item["code"])
         product = item["product"] if code == UNKNOWN_CODE else code
         resolved = resolver(product, item["sku"], item["qty"])
-        lines.append((item, resolved))
+        lines.append(({**item, "lookup": product}, resolved))
     return lines, weights if len(items) > 1 else [1]
 
 
@@ -130,9 +130,12 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
             cost = 0 if cancelled else round((resolved.get("cogs") or 0) * factor)
             d["cogs"] += cost
             d["shirts"] += (resolved.get("shirts") or 0) if sold else 0
+            # ``lookup`` and ``factor`` let the costing screen price the line again with another price list.
             details.append({"date": day, "order": oid, "family": resolved.get("family"), "product": item["product"],
                             "sku": item["sku"], "lineQty": item["qty"], "gmv": value, "settle": net,
-                            "cogs": cost, "isActive": True, **({} if sold else {"sold": False})})
+                            "cogs": cost, "isActive": True, "lookup": item.get("lookup", item["product"]),
+                            **({} if factor == 1 else {"factor": factor}), **({} if sold else {"sold": False}),
+                            **({"cancelled": True} if cancelled else {})})
         if not cancelled and (raw <= 0 or any(t["revenue"] < 0 for t in txs)):
             issues.append("Đơn có hoàn tiền cần đối chiếu phần giá vốn thu hồi.")
     meta["issues"] = list(dict.fromkeys(issues))
