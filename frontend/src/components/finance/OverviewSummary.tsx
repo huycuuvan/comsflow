@@ -49,9 +49,10 @@ const TONE = {
 function RevenueSplit({ total }: { total: Totals }) {
   const { net, profit, cogs, fees, ads, additional_expense: extra, other_direct: other } = total
   if (profit == null || profit < 0 || ads == null || !(net > 0)) return null
+  const cost = 'text-amber-300'
   const parts = [
-    ['Giá vốn', cogs, TONE.cogs.bar], ['Phí sàn', fees, TONE.fees.bar], ['Quảng cáo', ads, TONE.ads.bar],
-    ['Chi phí khác', (other ?? 0) + (extra ?? 0), TONE.additional_expense.bar], ['Lợi nhuận', profit, 'bg-emerald-300'],
+    ['Giá vốn', cogs, TONE.cogs.bar, cost], ['Phí sàn', fees, TONE.fees.bar, cost], ['Quảng cáo', ads, TONE.ads.bar, cost],
+    ['Chi phí khác', (other ?? 0) + (extra ?? 0), TONE.additional_expense.bar, cost], ['Lợi nhuận', profit, 'bg-emerald-300', 'text-emerald-300'],
   ] as const
   const shown = parts.filter(([, value]) => value > 0)
   return <div className="mt-4">
@@ -60,7 +61,7 @@ function RevenueSplit({ total }: { total: Totals }) {
       {shown.map(([name, value, color]) => <span key={name} className={color + ' transition-[width]'} style={{ width: (value / net) * 100 + '%' }} />)}
     </div>
     <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-teal-50">
-      {shown.map(([name, value, color]) => <li key={name} className="flex items-center gap-1.5"><span className={'h-2 w-2 rounded-full ' + color} aria-hidden />{name} <b className="tabular-nums">{fmtPct(value / net)}</b></li>)}
+      {shown.map(([name, value, color, text]) => <li key={name} className="flex items-center gap-1.5"><span className={'h-2 w-2 rounded-full ' + color} aria-hidden />{name} <b className={'tabular-nums ' + text}>{fmtPct(value / net)}</b></li>)}
     </ul>
   </div>
 }
@@ -89,8 +90,9 @@ export default function OverviewSummary({ total, before, available, scope, to, r
         <p className="text-xs font-semibold tracking-wider text-teal-100 uppercase">{total.profit != null && total.profit < 0 ? 'Lỗ sau điều chỉnh' : 'Lợi nhuận điều chỉnh'} · {CHANNEL_LABEL[scope]}</p>
         <h2 className="my-3 wrap-anywhere text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">{total.profit == null ? 'Chờ đủ dữ liệu ADS' : showProfit ? fmtVnd(total.profit) : 'Chưa có dữ liệu bán hàng'}</h2>
         {available && total.profit != null ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <span className="rounded-lg bg-white/12 px-2.5 py-1">Biên lợi nhuận <b>{fmtPct(margin, 2)}</b></span>
-          <span>{change == null ? 'Chưa đủ dữ liệu kỳ trước' : (change > 0 ? '+' : '') + fmtVnd(change) + (growth == null ? '' : ' (' + fmtPct(growth) + ')') + ' so với kỳ trước'}</span>
+          <span className="rounded-lg bg-white/12 px-2.5 py-1">Biên lợi nhuận <b className="text-amber-300">{fmtPct(margin, 2)}</b></span>
+          {change == null ? <span>Chưa đủ dữ liệu kỳ trước</span>
+            : <span><b className={change < 0 ? 'text-amber-300' : 'text-emerald-300'}>{(change > 0 ? '+' : '') + fmtVnd(change) + (growth == null ? '' : ' (' + fmtPct(growth) + ')')}</b> so với kỳ trước</span>}
         </div> : <Link className="w-fit rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800" to={scope === 'retail' ? '/finance/retail' : '/finance/imports'}>{scope === 'retail' ? 'Xem đơn bán lẻ' : 'Kiểm tra kết nối'} →</Link>}
         {available && <RevenueSplit total={total} />}
         <p className="mt-3 text-xs text-teal-100">{!available ? 'Chọn kỳ khác hoặc kiểm tra nguồn dữ liệu của kênh.' : (!ready ? 'Tạm tính · Còn thiếu dữ liệu' : 'Sau chi phí bổ sung') + ' · Chưa xác nhận tiền về'}</p>
@@ -119,9 +121,9 @@ export default function OverviewSummary({ total, before, available, scope, to, r
           <p className="my-2 wrap-anywhere text-base font-bold tabular-nums 2xl:text-lg">{!available && !n ? '—' : key === 'orders' ? fmtNum(n) : fmtVnd(n)}</p>
           {meter != null && <div className="mb-2">
             <div className="h-1.5 overflow-hidden rounded-full bg-ink-100"><div className={'h-full rounded-full transition-[width] ' + tone.bar} style={{ width: Math.max(0, Math.min(100, meter * 100)) + '%' }} /></div>
-            <p className="mt-1 text-xs text-ink-600"><b className="tabular-nums text-ink-900">{fmtPct(meter)}</b> {share != null ? 'doanh thu' : 'GMV còn lại sau hoàn'}</p>
+            <p className="mt-1 text-xs text-ink-600"><b className={'text-sm tabular-nums ' + (share != null ? 'text-amber-700' : 'text-emerald-600')}>{fmtPct(meter)}</b> {share != null ? 'doanh thu' : 'GMV còn lại sau hoàn'}</p>
           </div>}
-          {average != null && <p className="mb-2 text-xs text-ink-600">TB <b className="tabular-nums text-ink-900">{fmtVnd(Math.round(average))}</b>/đơn</p>}
+          {average != null && <p className="mb-2 text-xs text-ink-600">TB <b className="text-sm tabular-nums text-emerald-600">{fmtVnd(Math.round(average))}</b>/đơn</p>}
           {known && before?.[key] != null && (delta == null
             ? <p className="text-xs text-ink-500">Kỳ trước bằng 0</p>
             : <p className="flex flex-wrap items-center gap-1 text-xs text-ink-500">

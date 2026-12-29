@@ -205,7 +205,7 @@ input.size-input.has-quantity { background: var(--sz-bg); border-color: var(--sz
 
 /*
  * Sidebars carry the logo's gradient. The colour tokens are redefined inside, so their rows keep the same classes:
- * "ink" becomes light text and "brand" the translucent white of the current item.
+ * "ink" becomes light text, the current item a white pill with teal text; group names are written in yellow.
  */
 .sidebar-brand {
   background: linear-gradient(170deg, #0a3a3a 0%, #0a4f47 55%, #08695a 100%);
@@ -213,8 +213,8 @@ input.size-input.has-quantity { background: var(--sz-bg); border-color: var(--sz
   --color-ink-900: #ffffff; --color-ink-800: #ffffff; --color-ink-700: #e3f4ee; --color-ink-500: #c4e5dc; --color-ink-300: #8fc7b9;
   --color-ink-200: rgb(255 255 255 / 0.24); --color-ink-100: rgb(255 255 255 / 0.14); --color-ink-50: rgb(255 255 255 / 0.1);
   --color-muted: rgb(255 255 255 / 0.1); --color-subtle: rgb(255 255 255 / 0.08);
-  --color-brand-50: rgb(255 255 255 / 0.18); --color-brand-100: rgb(255 255 255 / 0.22); --color-brand-200: rgb(255 255 255 / 0.34);
-  --color-brand-500: #ffffff; --color-brand-600: #ffffff; --color-brand-700: #ffffff; --color-brand-800: #e3f4ee;
+  --color-brand-50: #ffffff; --color-brand-100: rgb(255 255 255 / 0.22); --color-brand-200: rgb(255 255 255 / 0.34);
+  --color-brand-500: #0a7a65; --color-brand-600: #ffffff; --color-brand-700: #0a5c4e; --color-brand-800: #0a4a42;
 }
 .sidebar-brand .bg-white { background-color: rgb(255 255 255 / 0.1); }
 
