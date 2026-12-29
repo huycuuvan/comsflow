@@ -58,13 +58,20 @@ def dashboard(db, ws, start, end, resolver, assumptions):
         return None
     days = date_range(start, min(end, datetime.now(tt.VN_TZ).date().isoformat()))
     shops = _shops(db, ws)
-    sales, receipts = store.snapshots(db, ws, days, shops) if days else ({}, {})
-    summary = _summary(days, shops, sales, receipts, True)
+    # Whether every day has been read is checked before loading anything: a period with a gap shows no total, and
+    # loading every later statement just to find that out takes seconds (the previous month, on most screens).
+    read = {kind: store.read_days(db, ws, shops, kind, days[0], days[-1]) if days else {} for kind in (store.ORDERS, store.BILLS)}
+    complete = bool(days) and all(len(found) == len(days) * len(shops) for found in read.values())
     # A period that was never synced keeps using its imported file, when it has one.
-    if not sales and db.scalar(select(FactRow.id).where(
+    if not read[store.ORDERS] and db.scalar(select(FactRow.id).where(
             FactRow.workspace_id == ws, FactRow.kind == "tiktokRows",
             FactRow.row_date >= date.fromisoformat(start), FactRow.row_date <= date.fromisoformat(end)).limit(1)):
         return None
+    if complete:
+        sales, receipts = store.snapshots(db, ws, days, shops)
+        summary = _summary(days, shops, sales, receipts, True)
+    else:
+        sales, receipts, summary = {}, {}, {"total": None, "missing": True, "latest": None}
     return tiktok_dashboard.parse(summary, sales, receipts, resolver, assumptions,
                                   tiktok_shops.product_codes(db, ws), all(s["linked"] for s in shops.values()))
 

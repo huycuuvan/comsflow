@@ -19,7 +19,7 @@ def report(db: Session, ws: UUID, date_from: str, date_to: str) -> dict:
         return tiktok_orders.analyze(empty, history, start, end, today)
 
     resolver = finance.build_resolver(db, ws)
-    current = finance.tiktok_report(db, ws, date_from, end.isoformat(), resolver=resolver, automatic_only=True)
+    current = finance.tiktok_report(db, ws, date_from, end.isoformat(), resolver=resolver, automatic_only=True, synced=True)
     # Only quantities are needed before this period. Avoid running multi-channel P&L twice.
     span = (end - start).days + 1
     since = tiktok_orders.days_before(start, max(span, 90 - span))

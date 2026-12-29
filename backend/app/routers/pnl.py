@@ -2,17 +2,18 @@
 from __future__ import annotations
 
 import gc
+import gzip
 import json
-from datetime import date as date_cls
+from datetime import date as date_cls, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from ..core.db import get_db
 from ..core.deps import Ctx, finance_ctx
-from ..services import (finance, finance_costs, finance_orders, finance_returns, finance_shopee, finance_tiktok_sync,
-                        tiktok_queue)
+from ..services import (finance, finance_cache, finance_costs, finance_orders, finance_returns, finance_shopee,
+                        finance_tiktok_sync, tiktok_queue)
 
 router = APIRouter(prefix="/pnl", tags=["pnl"])
 
@@ -51,17 +52,24 @@ def slim(report: dict, max_rows: int = 300) -> dict:
     return out
 
 
-def _large(build) -> Response:
+def _large(request: Request, db: Session, key: tuple, build, moment: str = "") -> Response:
     """For answers holding every order of a period: the same JSON FastAPI would send, without first copying the whole
-    structure value by value, and with garbage collection put off until it is done (it would run over and over)."""
-    collecting = gc.isenabled()
-    gc.disable()
-    try:
-        body = json.dumps(build(), ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=jsonable_encoder)
-        return Response(body, media_type="application/json")
-    finally:
-        if collecting:
-            gc.enable()
+    structure value by value, and with garbage collection put off until it is done (it would run over and over). The
+    compressed answer is kept until the data changes."""
+    def compressed() -> bytes:
+        collecting = gc.isenabled()
+        gc.disable()
+        try:
+            body = json.dumps(build(), ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=jsonable_encoder)
+            return gzip.compress(body.encode(), 1)
+        finally:
+            if collecting:
+                gc.enable()
+
+    body = finance_cache.remember(db, key, compressed, moment)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+    return Response(gzip.decompress(body), media_type="application/json")
 
 
 @router.get("/overview")
@@ -78,10 +86,12 @@ def overview(date_from: str, date_to: str, channels: str | None = None, detail: 
 
 
 @router.get("/tiktok")
-def tiktok(date_from: str, date_to: str, automatic_only: bool = False, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+def tiktok(request: Request, date_from: str, date_to: str, automatic_only: bool = False, ctx: Ctx = Depends(finance_ctx),
+           db: Session = Depends(get_db)):
     a, b = _period(date_from, date_to)
-    return _large(lambda: slim(finance.tiktok_report(db, ctx.workspace_id, a, b, automatic_only=automatic_only,
-                                                     fee_detail=automatic_only)))
+    ws = ctx.workspace_id
+    return _large(request, db, ("tiktok", ws, a, b, automatic_only), lambda: slim(
+        finance.tiktok_report(db, ws, a, b, automatic_only=automatic_only, fee_detail=automatic_only)))
 
 
 @router.get("/tiktok/sync")
@@ -126,15 +136,22 @@ def resume_sync_job(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_d
 
 
 @router.get("/tiktok/orders")
-def tiktok_orders(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+def tiktok_orders(request: Request, date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx),
+                  db: Session = Depends(get_db)):
     a, b = _period(date_from, date_to)
-    return finance_orders.report(db, ctx.workspace_id, a, b)
+    ws = ctx.workspace_id
+    return _large(request, db, ("orders", ws, a, b), lambda: finance_orders.report(db, ws, a, b))
 
 
 @router.get("/tiktok/orders/stats")
-def tiktok_order_stats(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+def tiktok_order_stats(request: Request, date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx),
+                       db: Session = Depends(get_db)):
     a, b = _period(date_from, date_to)
-    return _large(lambda: finance_orders.stats(db, ctx.workspace_id, a, b))
+    ws = ctx.workspace_id
+    # "Today" is compared with the same time yesterday, so its answer also changes by the minute.
+    now = datetime.now(timezone(timedelta(hours=7)))
+    moment = now.strftime("%H:%M") if b >= now.date().isoformat() else ""
+    return _large(request, db, ("stats", ws, a, b), lambda: finance_orders.stats(db, ws, a, b), moment)
 
 
 @router.get("/tiktok/returns")
