@@ -62,7 +62,7 @@ def create_app() -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],
                        allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
     # A month of a busy shop is megabytes of repetitive JSON.
-    app.add_middleware(GZipMiddleware, minimum_size=50_000, compresslevel=5)
+    app.add_middleware(GZipMiddleware, minimum_size=50_000, compresslevel=1)  # level 1: most of the gain, half the time
     for r in (auth.router, master.router, retail.router, expenses.router, imports.router, pnl.router, reports.router, cashbook.router, tiktok_shop.router,
               masterdata.router, orders.router, inventory.router, wms.router, marketing.router, returns_router.router, returns_v25_router.router,
               returns_v25_ops_router.router, returns_v25_aftercare_router.router,

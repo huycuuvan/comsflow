@@ -1,5 +1,6 @@
 """Map TikToday snapshots to the existing quick report by order creation day."""
 from collections import defaultdict
+from functools import lru_cache
 
 from . import tiktok_product
 from .production_sales import UNKNOWN_CODE, order_code
@@ -39,8 +40,11 @@ def _ledger(tx, oid, day, factor):
 
 def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
     """Apply expected returns only to unsettled orders. Settled money is already signed."""
+    # A month holds tens of thousands of order lines and a few hundred distinct (product, variation, quantity).
+    resolve = lru_cache(maxsize=None)(resolver)
     warnings, details, ledger = [], [], []
-    meta = {"settled": 0, "estimated": 0, "reserve": 0, "pending": 0, "issues": [], "at": summary["latest"]}
+    meta = {"settled": 0, "estimated": 0, "reserve": 0, "pending": 0, "cancelled": 0, "returned": 0, "issues": [],
+            "at": summary["latest"]}
     issues = meta["issues"]
     result = {"dates": [], "detail": details, "warnings": warnings, "audit": [], "api": meta, "ledger": ledger}
     if not linked or not summary["total"] or summary["missing"]:
@@ -73,6 +77,7 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
                     elif day in days:
                         issues.append("Có điều chỉnh chưa ghép được với đơn trong kỳ. Xem riêng theo ngày sao kê.")
 
+    meta["cancelled"] = summary["total"]["cancelled"]
     for order in summary["details"]:
         if order["state"] in ("excluded", "missing"):
             continue
@@ -102,10 +107,16 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
                            "needsReview": False})
         d["gmv"] += revenue
         d["settle"] += amount
-        d["orderCount"] += 1
-        split = _line_costs(items, raw, resolver, mapping)
+        # A cancelled or wholly refunded order is not a sale: its fees are still money, but it is not counted as an
+        # order or as goods sold. A cancelled order also gave the goods no cost.
+        cancelled = order["status"] == "CANCELLED"
+        sold = not cancelled and raw > 0
+        d["orderCount"] += sold
+        meta["returned"] += not cancelled and raw <= 0
+        split = _line_costs(items, raw, resolve, mapping)
         if not split:
-            warnings.append({"reason": f"Đơn {oid} thiếu phân loại hoặc chưa khớp doanh thu từng mã. Cần đồng bộ lại."})
+            if not cancelled:
+                warnings.append({"reason": f"Đơn {oid} thiếu phân loại hoặc chưa khớp doanh thu từng mã. Cần đồng bộ lại."})
             split = ([({"qty": 0, "product": "", "sku": ""}, {})], [1])
         rows, weights = split
         if len(rows) > 1:
@@ -113,16 +124,16 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
         for (item, resolved), value, net in zip(rows, tiktok_product._allocate(revenue, weights),
                                                  tiktok_product._allocate(amount, weights)):
             bundle = resolved.get("bundle") or {}
-            if resolved and (resolved.get("unit_cost") is None or resolved.get("status") == "review" or
-                             (bundle.get("suspicious") and not bundle.get("matched"))):
+            if not cancelled and resolved and (resolved.get("unit_cost") is None or resolved.get("status") == "review" or
+                                               (bundle.get("suspicious") and not bundle.get("matched"))):
                 warnings.append({"reason": f"Đơn {oid} chưa xác nhận được giá vốn sản phẩm."})
-            cost = round((resolved.get("cogs") or 0) * factor)
+            cost = 0 if cancelled else round((resolved.get("cogs") or 0) * factor)
             d["cogs"] += cost
-            d["shirts"] += resolved.get("shirts") or 0
+            d["shirts"] += (resolved.get("shirts") or 0) if sold else 0
             details.append({"date": day, "order": oid, "family": resolved.get("family"), "product": item["product"],
                             "sku": item["sku"], "lineQty": item["qty"], "gmv": value, "settle": net,
-                            "cogs": cost, "isActive": True})
-        if raw <= 0 or any(t["revenue"] < 0 for t in txs):
+                            "cogs": cost, "isActive": True, **({} if sold else {"sold": False})})
+        if not cancelled and (raw <= 0 or any(t["revenue"] < 0 for t in txs)):
             issues.append("Đơn có hoàn tiền cần đối chiếu phần giá vốn thu hồi.")
     meta["issues"] = list(dict.fromkeys(issues))
     result["dates"] = list(days.values())

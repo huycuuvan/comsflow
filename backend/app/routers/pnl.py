@@ -1,9 +1,12 @@
 """Live P&L per channel and the cross-channel overview (FR-RPT-01)."""
 from __future__ import annotations
 
+import gc
+import json
 from datetime import date as date_cls
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from ..core.db import get_db
@@ -48,6 +51,19 @@ def slim(report: dict, max_rows: int = 300) -> dict:
     return out
 
 
+def _large(build) -> Response:
+    """For answers holding every order of a period: the same JSON FastAPI would send, without first copying the whole
+    structure value by value, and with garbage collection put off until it is done (it would run over and over)."""
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        body = json.dumps(build(), ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=jsonable_encoder)
+        return Response(body, media_type="application/json")
+    finally:
+        if collecting:
+            gc.enable()
+
+
 @router.get("/overview")
 def overview(date_from: str, date_to: str, channels: str | None = None, detail: bool = False,
              ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
@@ -64,8 +80,8 @@ def overview(date_from: str, date_to: str, channels: str | None = None, detail: 
 @router.get("/tiktok")
 def tiktok(date_from: str, date_to: str, automatic_only: bool = False, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     a, b = _period(date_from, date_to)
-    rep = finance.tiktok_report(db, ctx.workspace_id, a, b, automatic_only=automatic_only, fee_detail=automatic_only)
-    return slim(rep)
+    return _large(lambda: slim(finance.tiktok_report(db, ctx.workspace_id, a, b, automatic_only=automatic_only,
+                                                     fee_detail=automatic_only)))
 
 
 @router.get("/tiktok/sync")
@@ -117,7 +133,8 @@ def tiktok_orders(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx),
 
 @router.get("/tiktok/orders/stats")
 def tiktok_order_stats(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
-    return finance_orders.stats(db, ctx.workspace_id, *_period(date_from, date_to))
+    a, b = _period(date_from, date_to)
+    return _large(lambda: finance_orders.stats(db, ctx.workspace_id, a, b))
 
 
 @router.get("/tiktok/returns")

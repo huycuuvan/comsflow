@@ -66,7 +66,7 @@ def analyze(report, history, start, end, today):
             n, day = row["qty"], row["date"]
             totals[day] += n
             units[code][day] += n
-            if not n:
+            if not n and row.get("sold", True):
                 unknown_qty.add(code)
             if not row["order"]:
                 missing_ids += 1

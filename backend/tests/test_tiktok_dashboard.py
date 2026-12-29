@@ -107,3 +107,23 @@ def test_two_items_do_not_duplicate_orders_or_settlement(client, auth, db_sessio
     assert read(client, auth).is_success
     data = quick(client, auth)
     assert data["total"]["gmvAfter"] == 99 and data["total"]["profitAfter"] is None
+
+
+def test_cancelled_and_refunded_orders_are_fees_not_sales(client, auth, db_session, monkeypatch):
+    own_shop(db_session, auth, "7")
+    costs(client, auth, db_session)
+    lost = {"revenue_amount": "0", "fee_tax_amount": "-5", "settlement_amount": "-5",
+            "fee_tax_breakdown": {"fee": {"transaction_fee_amount": "-5"}}}
+    lines = [transaction(), transaction(id="c", order_id="2", **lost), transaction(id="r", order_id="3", **lost)]
+    transport(monkeypatch, {"orders": [order("1"), {**order("2"), "status": "CANCELLED"}, order("3")],
+                            "lines": lines, "amount": "69"})
+    assert read(client, auth).is_success
+    data = quick(client, auth)
+    assert (data["api"]["cancelled"], data["api"]["returned"]) == (1, 1)
+    # One sale; the fees of the other two are still taken; only the cancelled one costs no goods.
+    assert data["total"]["orders"] == 1 and data["total"]["gmv"] == 99 and data["total"]["settle"] == 69
+    assert data["total"]["cogs"] == 60 and data["total"]["shirts"] == 1
+    product, = data["productAnalysis"]["products"]
+    assert (product["orders"], product["qty"], product["revenue"]) == (1, 1, 99)
+    assert data["productAnalysis"]["trend"][0]["orders"] == 1
+    assert any("hoàn tiền" in issue for issue in data["api"]["issues"])
