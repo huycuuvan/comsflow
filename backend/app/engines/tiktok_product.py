@@ -30,10 +30,13 @@ def analyze(details, report, allocation):
         code = line["family"]
         if not code or code == "UNKNOWN":
             code = "Chưa xác định"
+        # ``sold`` is False on a line that only carries the fees of a cancelled or refunded order.
+        sold = line.get("sold", True)
         groups[code].append({"date": line["date"], "sku": line["sku"] or line["product"], "order": line["order"],
-                             "qty": line["lineQty"], "revenue": line["gmv"] * rate,
-                             "settle": line["settle"] * rate, "cogs": line["cogs"] * rate})
-        if line["order"]:
+                             "qty": line["lineQty"] if sold else 0, "revenue": line["gmv"] * rate,
+                             "settle": line["settle"] * rate, "cogs": line["cogs"] * rate,
+                             **({} if sold else {"sold": False})})
+        if line["order"] and sold:
             order_codes[line["order"]].add(code)
             if line["order"] not in seen:
                 orders_by_day[line["date"]].add(line["order"])
@@ -70,7 +73,7 @@ def analyze(details, report, allocation):
     products = []
     for i, code in enumerate(codes):
         lines = groups[code]
-        ids = {r["order"] for r in lines if r["order"]}
+        ids = {r["order"] for r in lines if r["order"] and r.get("sold", True)}
         count = manual_orders if code == manual else len(ids)
         share = count if code == manual else sum(1 / len(order_codes[oid]) for oid in ids)
         revenue = weights[i]

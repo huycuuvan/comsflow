@@ -32,11 +32,12 @@ function Branch({ item, path, close }: { item: Item; path: string; close: () => 
     try { return active || (sessionStorage.getItem(key) ?? String(!!Icon)) === 'true' }
     catch { return active || !!Icon }
   })
-  const row = 'flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition hover:bg-white/10'
+  // The same row styles as the sidebar of the other modules.
+  const row = 'flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition'
   if (item.path) return (
     <Link to={item.path} onClick={close} aria-current={active ? 'page' : undefined}
-      className={row + (active ? ' bg-white font-semibold text-[#994112] hover:bg-orange-50' : ' text-teal-50')}>
-      <span aria-hidden className={active ? 'text-orange-600' : 'text-teal-200/60'}>•</span>{item.label}
+      className={row + (active ? ' bg-brand-50 font-semibold text-brand-700' : ' font-medium text-ink-700 hover:bg-muted hover:text-ink-900')}>
+      <span aria-hidden className={active ? 'text-brand-600' : 'text-ink-300'}>•</span>{item.label}
     </Link>
   )
   return (
@@ -44,11 +45,11 @@ function Branch({ item, path, close }: { item: Item; path: string; close: () => 
       <button type="button" aria-expanded={expanded} onClick={() => {
         setExpanded(!expanded)
         try { sessionStorage.setItem(key, String(!expanded)) } catch { /* Bộ nhớ bị khóa */ }
-      }} className={row + ' font-semibold ' + (active ? 'text-orange-200' : 'text-white')}>
-        {Icon && <Icon size={16} />} {item.label}
-        <ChevronDown size={14} className={'ml-auto ' + (expanded ? '' : '-rotate-90')} />
+      }} className={row + ' font-semibold hover:bg-muted ' + (active ? 'text-brand-700' : 'text-ink-900')}>
+        {Icon && <Icon size={16} className={active ? 'text-brand-700' : 'text-ink-500'} />} {item.label}
+        <ChevronDown size={14} className={'ml-auto text-ink-300 ' + (expanded ? '' : '-rotate-90')} />
       </button>
-      {expanded && <div className="ml-3 border-l border-white/20 pl-1.5">
+      {expanded && <div className="ml-3 border-l border-ink-100 pl-1.5">
         {item.children?.map((child) => <Branch key={child.label} item={child} path={path} close={close} />)}
       </div>}
     </div>
@@ -61,9 +62,9 @@ export default function FinanceSidebar({ onClose }: { onClose: () => void }) {
   const requested = pathname + (report ? '?report=' + report : '')
   const path = menu.some((item) => contains(item, requested)) ? requested : pathname
   return (
-    <div className="-mx-3 -my-4 min-h-full space-y-2 bg-[#143337] px-3 py-4 text-white">
-      <Link to="/" onClick={onClose} className="flex items-center gap-2 px-2 py-2 text-xs text-teal-100"><ArrowLeft size={14} /> Tất cả phân hệ</Link>
-      <div className="border-b border-white/15 px-2 pb-3 text-lg font-bold">Tài chính <span className="text-orange-300">/</span> P&amp;L</div>
+    <div className="space-y-2">
+      <Link to="/" onClick={onClose} className="flex min-h-10 items-center gap-2.5 rounded-lg border border-ink-200 bg-white px-3 py-2 text-[13px] font-semibold text-ink-700 transition hover:bg-subtle"><ArrowLeft size={16} aria-hidden /> Tất cả phân hệ</Link>
+      <div className="border-b border-ink-100 px-2 pb-3 pt-1 text-lg font-bold text-ink-900">Tài chính <span className="text-brand-600">/</span> P&amp;L</div>
       {menu.map((item) => <Branch key={item.label + path} item={item} path={path} close={onClose} />)}
     </div>
   )

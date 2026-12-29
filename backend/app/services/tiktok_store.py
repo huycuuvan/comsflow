@@ -10,7 +10,8 @@ from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import case, delete, exists, func, insert, or_, select
+from pydantic_core import from_json
+from sqlalchemy import Text, case, cast, delete, exists, func, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
@@ -230,11 +231,21 @@ def _stamp(mark) -> str:
     return mark.synced_at.astimezone(tt.VN_TZ).isoformat()
 
 
+# A busy month is tens of thousands of transactions: fetch the columns the report reads and nothing else, and decode the
+# JSON ones with pydantic's parser, which is several times faster than the driver's.
+def _transaction_columns():
+    T = TikTokTransaction
+    return (T.shop_id, T.statement_id, T.transaction_id, T.order_id, T.type, T.label, T.settlement, T.revenue, T.fee,
+            T.shipping, T.adjustment, cast(T.fees, Text).label("fees"), cast(T.shipping_parts, Text).label("shipping_parts"),
+            cast(T.ads_parts, Text).label("ads_parts"))
+
+
 def _line(row) -> dict:
     return {"id": row.transaction_id, "order": row.order_id, "type": row.type, "net": row.settlement,
             "revenue": row.revenue if row.type == "ORDER" else 0, "label": row.label,
-            **components({"fees": row.fees, "fee": row.fee, "shipping": row.shipping, "shippingParts": row.shipping_parts,
-                          "adjustment": row.adjustment, "adsParts": row.ads_parts})}
+            **components({"fees": from_json(row.fees), "fee": row.fee, "shipping": row.shipping,
+                          "shippingParts": from_json(row.shipping_parts), "adjustment": row.adjustment,
+                          "adsParts": from_json(row.ads_parts)})}
 
 
 def _items(rows) -> list[dict]:
@@ -243,8 +254,8 @@ def _items(rows) -> list[dict]:
             for i in rows if i.display_status != "CANCELLED"]
 
 
-def _order_items(db: Session, ws: UUID, shops, first: date, last: date) -> dict:
-    found = db.execute(select(TikTokOrderItem.__table__).join(
+def _order_items(db: Session, ws: UUID, shops, first: date, last: date, columns=None) -> dict:
+    found = db.connection().execute(select(*(columns or TikTokOrderItem.__table__.c)).join(
         TikTokOrder, (TikTokOrder.workspace_id == TikTokOrderItem.workspace_id) &
         (TikTokOrder.shop_id == TikTokOrderItem.shop_id) & (TikTokOrder.order_id == TikTokOrderItem.order_id))
         .where(TikTokOrder.workspace_id == ws, TikTokOrder.shop_id.in_(list(shops)),
@@ -265,8 +276,10 @@ def snapshots(db: Session, ws: UUID, days: list[str], shops) -> tuple[dict, dict
     receipts = {key: {"bills": [], "at": _stamp(mark), "shop": key[0]}
                 for key, mark in read_days(db, ws, ids, BILLS, days[0]).items()}
 
-    items = _order_items(db, ws, ids, first, last)
-    orders = db.execute(select(TikTokOrder.shop_id, TikTokOrder.order_id, TikTokOrder.order_day, TikTokOrder.status)
+    I = TikTokOrderItem
+    items = _order_items(db, ws, ids, first, last, (I.shop_id, I.order_id, I.product_id, I.product_name, I.sku_name,
+                                                    I.seller_sku, I.quantity, I.sale_price, I.display_status))
+    orders = db.connection().execute(select(TikTokOrder.shop_id, TikTokOrder.order_id, TikTokOrder.order_day, TikTokOrder.status)
                         .where(TikTokOrder.workspace_id == ws, TikTokOrder.shop_id.in_(ids),
                                TikTokOrder.order_day >= first, TikTokOrder.order_day <= last)
                         .order_by(TikTokOrder.create_time, TikTokOrder.order_id))
@@ -295,7 +308,7 @@ def snapshots(db: Session, ws: UUID, days: list[str], shops) -> tuple[dict, dict
                     "payment": row.payment_status, "revenue": row.revenue, "review": row.review}
             block["bills"].append(bill)
             bills[row.shop_id, row.statement_id] = bill
-    lines = db.execute(select(TikTokTransaction.__table__).where(
+    lines = db.connection().execute(select(*_transaction_columns()).where(
         TikTokTransaction.workspace_id == ws, TikTokTransaction.shop_id.in_(ids), TikTokTransaction.statement_day >= first)
         .order_by(TikTokTransaction.statement_day, TikTokTransaction.position))
     for row in lines:

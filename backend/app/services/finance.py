@@ -2,6 +2,7 @@
 expense allocation and the cross-channel overview."""
 from __future__ import annotations
 
+import copy
 import uuid
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -18,6 +19,7 @@ from ..engines import tiktok as tiktok_engine
 from ..engines import tiktok_costs, tiktok_product
 from ..engines.common import date_range
 from ..engines.variant_cost import make_cost_map, make_resolver
+from . import finance_cache
 
 DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
     "tiktok": {"returnRate": 5, "opsRate": 0, "adsVat": 0, "adsTotal": 0, "allocation": "gmv", "taxPolicyScope": "auto",
@@ -99,12 +101,12 @@ def tiktok_ads_pool(db: Session, ws: uuid.UUID, d_from: str, d_to: str, source: 
 # ---------------------------------------------------------------- per-channel reports
 
 def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: dict | None = None, resolver=None, *,
-                  automatic_only: bool = False, fee_detail: bool = False) -> dict:
+                  automatic_only: bool = False, fee_detail: bool = False, synced: bool = False) -> dict:
     s = settings or get_settings(db, ws)
     a = tiktok_assumptions(s)
     resolver = resolver or build_resolver(db, ws)
     parsed = None
-    if automatic_only and fee_detail:
+    if automatic_only and (fee_detail or synced):
         from . import finance_tiktok_sync
         parsed = finance_tiktok_sync.dashboard(db, ws, d_from, d_to, resolver, a)
     if parsed is None:
@@ -163,16 +165,17 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
             "quality": {"ready": not warnings, "missing_days": len(missing_days), "ads_missing": ads_missing,
                         "missing_ads_days": missing_ads_days, "missing_ads_by_source": gaps,
                         "cost_warnings": len(parsed["warnings"])}}
+    if "api" in parsed:
+        report["api"] = parsed["api"]
+        warnings[:0] = parsed["api"]["issues"]
+        if parsed["api"]["issues"]:
+            report["quality"]["ready"] = False
+        if required and pool_info["source"] == "auto" and len(streams) == 1:
+            report["quality"]["ads_missing"] = True
     # Only the standalone TikTok screen needs the product drill-down. Do not embed orders in overview snapshots.
     if fee_detail:
-        if "api" in parsed:
-            report["api"] = parsed["api"]
-            report["feeLedger"] = parsed["ledger"]
-            warnings[:0] = parsed["api"]["issues"]
-            if required and pool_info["source"] == "auto" and len(streams) == 1:
-                report["quality"]["ads_missing"] = True
-        else:
-            report["feeLedger"] = list(tiktok_costs.fee_ledger((r.payload for r in rows), 1 - a["returnRate"]))
+        report["feeLedger"] = (parsed["ledger"] if "api" in parsed else
+                               list(tiktok_costs.fee_ledger((r.payload for r in rows), 1 - a["returnRate"])))
         if any(line["needsReview"] for line in report["feeLedger"]):
             report["quality"]["ready"] = False
             warnings.insert(0, "Có phí hoặc điều chỉnh chưa xác định. Kiểm tra mục Phân tích chi phí và quyết toán trước khi chốt.")
@@ -379,12 +382,19 @@ def hide_incomplete_totals(overview: dict) -> None:
 
 
 def overview(db: Session, ws: uuid.UUID, d_from: str, d_to: str, channels: list[str] | None = None) -> dict:
+    """The cross-channel figures. Screens, goals, planning and alerts all ask for the same periods, so they are kept."""
+    key = ("overview", ws, d_from, d_to, tuple(channels or ()))
+    # A copy: callers blank out what may not be shown.
+    return copy.deepcopy(finance_cache.remember(db, key, lambda: _overview(db, ws, d_from, d_to, channels)))
+
+
+def _overview(db: Session, ws: uuid.UUID, d_from: str, d_to: str, channels: list[str] | None = None) -> dict:
     settings = get_settings(db, ws)
     resolver = build_resolver(db, ws)
     want = [c for c in (channels or list(CHANNELS)) if c in CHANNELS]
     reports: dict[str, dict] = {}
     if "tiktok" in want:
-        reports["tiktok"] = tiktok_report(db, ws, d_from, d_to, settings, resolver, automatic_only=True)
+        reports["tiktok"] = tiktok_report(db, ws, d_from, d_to, settings, resolver, automatic_only=True, synced=True)
     if "shopee" in want:
         reports["shopee"] = shopee_report(db, ws, d_from, d_to, settings, resolver)
     if "retail" in want:

@@ -91,6 +91,12 @@ function TiktokReportView() {
       {r && period && r.api && r.api.issues.length > 0 && (
         <div className="mb-4"><Notice tone="warning">{r.api.issues.join(' ')}</Notice></div>
       )}
+      {r && period && r.api && r.daily.length > 0 && (
+        <p className="mb-3 text-xs text-ink-600">
+          “Đơn hàng” và giá trị đơn TB tính theo <b>đơn thuần</b>: không gồm {fmtNum(r.api.cancelled ?? 0)} đơn huỷ và {fmtNum(r.api.returned ?? 0)} đơn hoàn hết.
+          Phí sàn của các đơn này vẫn được trừ.
+        </p>
+      )}
       {r && source !== 'sync' && (
         <FinanceDashboard data={r} source={source} onSource={setSource} />
       )}

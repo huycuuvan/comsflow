@@ -117,7 +117,7 @@ function Statements() {
 
 export type QuickReport = DetailedReport & {
   feeLedger?: FeeEntry[]
-  api?: { settled: number; estimated: number; reserve: number; allocated?: boolean; alerts: Alert[]; issues: string[]; at: string | null }
+  api?: { settled: number; estimated: number; reserve: number; cancelled?: number; returned?: number; allocated?: boolean; alerts: Alert[]; issues: string[]; at: string | null }
 }
 
 export default function FinanceDashboard({ data, source, onSource }: { source: string; onSource: (s: string) => void; data: QuickReport }) {
