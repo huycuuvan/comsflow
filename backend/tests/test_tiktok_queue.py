@@ -252,3 +252,13 @@ def test_a_recent_day_is_read_again_although_it_was_saved(client, auth, db_sessi
     shop.calls.clear()
     again = run_job(client, auth, db_session)
     assert again["status"] == "done" and sum(p.endswith("/orders/search") for p in shop.calls) == 2
+
+
+def test_an_order_without_money_yet_is_left_out_not_the_whole_report(client, auth, db_session, shop):
+    shop.orders.append(order("104", SECOND))  # placed, but in no statement and no estimate
+    run_job(client, auth, db_session)
+    assert report(client, auth)["total"]["unmatched"] == 1
+    quick = client.get("/api/pnl/tiktok", headers=auth, params=period(automatic_only=True)).json()
+    assert quick["total"]["orders"] == 2 and quick["total"]["gmv"] == 200
+    assert any(issue.startswith("1 đơn chưa có số tiền") for issue in quick["api"]["issues"])
+    assert not quick["quality"]["ready"] and all(row["profit"] is None for row in quick["productAnalysis"]["trend"])

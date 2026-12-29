@@ -119,6 +119,8 @@ Còn phải trả = max(0, Doanh thu − Đã trả)
 - Hàng đợi nằm trong Postgres (`FOR UPDATE SKIP LOCKED`), 4 luồng trong app, tổng ≤ 6 lần gọi/giây (TikToday cho 10). Lỗi thì thử lại tối đa 5 lần; lỗi key/gói (401, 403) dừng ngay cả việc.
 - **Đồng bộ kỳ này** chỉ lấy ngày còn thiếu, ngày mới kết thúc chưa đủ lâu (đơn 15 ngày, sao kê 2 ngày) hoặc còn đơn chờ quyết toán. **Tải lại toàn bộ kỳ** đọc lại hết.
 - Sao kê được tìm đến 62 ngày sau kỳ, dừng sớm khi mọi đơn trong kỳ đã có tiền.
+- Báo cáo nhanh chỉ để trống khi **còn ngày chưa đồng bộ**. Đơn chưa có số tiền đối ứng (thường là đơn vừa đặt) được bỏ ra ngoài, có cảnh báo ghi số đơn ở đầu trang, và khi đó không trình bày lợi nhuận.
+- Ngày đơn lưu xong của shop bật "Tính số bán" được ghi luôn vào số bán của Sản xuất, trong cùng một giao dịch database (xem `07-production.md`).
 - Ngày đã đọc không bao giờ mất dữ liệu cũ: bản mới thiếu đơn/sao kê đã nhận thì từ chối ghi.
 - Báo cáo nhanh, Đối soát sao kê, Đơn hàng (Sản phẩm, Khu vực), Hoàn/Hủy theo ngày đặt và Phân tích sao kê đọc từ database. Hoàn/Hủy theo **ngày phát sinh** vẫn đọc trực tiếp TikToday.
 - Không lưu tên, số điện thoại, địa chỉ người mua: chỉ tỉnh/thành và mã người mua đã băm (đổi `JWT_SECRET` thì mã băm cũ không khớp mã mới).

@@ -155,6 +155,21 @@ class Client:
     def products(self, shop_id: str) -> dict:
         return self._call("POST", f"/shop/v1/shops/{shop_id}/products/search", params={"page_size": PAGE_SIZE}, json={}) or {}
 
+    def all_products(self, shop_id: str, status: str = "") -> list[dict]:
+        """Every product of the shop, page by page, optionally of one status only."""
+        out, token, seen = [], "", set()
+        for _ in range(100):
+            data = self._call("POST", f"/shop/v1/shops/{shop_id}/products/search",
+                              params={"page_size": PAGE_SIZE, **({"page_token": token} if token else {})}, json={}) or {}
+            out += [p for p in data.get("products") or [] if not status or p.get("status") == status]
+            token = data.get("next_page_token") or ""
+            if not token:
+                return out
+            if token in seen:
+                break
+            seen.add(token)
+        raise TikTodayError("Chưa đọc đủ danh sách sản phẩm của shop.")
+
     def product(self, shop_id: str, product_id: str) -> dict:
         """One product with its colours and sizes (the search result does not carry them)."""
         return self._call("GET", f"/shop/v1/shops/{shop_id}/products/{product_id}") or {}
@@ -345,8 +360,8 @@ def variant_rows(product: dict, color_maps: dict, known: set[tuple[str, str, str
         size = attrs.get("kichco") or attrs.get("kichthuoc") or attrs.get("size") or ""
         if size:
             color, size = sales.classify_variation(code, f"{color}, {size}", color_maps)
-        out.append({"color": color, "size": size, "seller_sku": s.get("seller_sku") or "", "price": _price(s), "stock": _stock(s),
-                    "in_catalogue": (code, sales.compact_key(color), size) in known})
+        out.append({"code": code, "color": color, "size": size, "seller_sku": s.get("seller_sku") or "", "price": _price(s),
+                    "stock": _stock(s), "in_catalogue": (code, sales.compact_key(color), size) in known})
     return out
 
 

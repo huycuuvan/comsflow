@@ -88,13 +88,15 @@ function TiktokReportView() {
           <Link to="/finance/settings" className="font-medium underline">Kiểm tra nguồn ADS</Link>
         </Notice>
       )}
+      {r && period && r.api && r.api.issues.length > 0 && (
+        <div className="mb-4"><Notice tone="warning">{r.api.issues.join(' ')}</Notice></div>
+      )}
       {r && source !== 'sync' && (
         <FinanceDashboard data={r} source={source} onSource={setSource} />
       )}
       {r && period && <ThresholdNotices channel="tiktok" alerts={r.api?.alerts} />}
       {r && period && (
         <div className="mt-5 space-y-6">
-          {r.api && r.api.issues.length > 0 && <Notice tone="warning">{r.api.issues.join(' ')}</Notice>}
           {!r.api && !r.daily.length && r.quality.missing_days > 0 && <Notice tone="warning">Chưa đồng bộ đủ dữ liệu TikTok. Các ngày thiếu chưa được tính vào báo cáo.</Notice>}
           {r.daily.length > 0 && <Notice tone={r.quality.ready ? 'info' : 'warning'}>
             <b>Bản tạm tính</b> cho {fmtDate(r.from)} → {fmtDate(r.to)}. {r.quality.ready ? 'Đủ điều kiện dữ liệu theo kiểm tra tự động, nhưng vẫn là ước tính (tỷ lệ hoàn, thuế, ADS phân bổ).' : 'Chưa đủ dữ liệu để chốt. Xem chất lượng dữ liệu trong Báo cáo nhanh.'}

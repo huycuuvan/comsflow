@@ -3,22 +3,26 @@
 A line is keyed the way the file import keys it (order id | SKU id), so the same order line is never counted twice.
 What a file already wrote is kept, except that an order cancelled since (or partly cancelled) lowers it: the file knows
 about returns, the order API does not.
+
+Two ways in: the background sync hands over each day it has saved (``write_saved_day``), and the screen can read a few
+recent days itself and write them after a preview (``preview`` / ``confirm``).
 """
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.orm import Session
 
+from .. import models as m
 from ..core.deps import Ctx, audit
 from ..engines import production_sales as sales
 from ..models_production import SalesImport, SalesLine
 from ..models_tiktok import TikTokSalesShop
 from . import production as svc
-from . import tiktok_shops, tiktoday
+from . import tiktok_shops, tiktok_store as store, tiktoday
 from .production import bad, user_name
 
 SOURCE = "tiktok"  # SalesImport.mode of a sync; its file_hash holds the shop id
@@ -53,8 +57,10 @@ def status(db: Session, ws: uuid.UUID) -> dict:
     shops = counted(db, ws)
     gaps = [(_today() - s["synced_at"].astimezone(tiktoday.VN_TZ).date()).days if s["synced_at"] else None for s in shops]
     days = FIRST_DAYS if None in gaps or not gaps else min(MAX_DAYS, max(MIN_DAYS, max(gaps) + OVERLAP_DAYS))
+    saved = store.read_days(db, ws, [s["shop_id"] for s in shops], store.ORDERS, "2000-01-01") if shops else {}
     return {"shops": [{"shop_id": s["shop_id"], "name": s["name"], "synced_at": s["synced_at"].isoformat() if s["synced_at"] else None}
                       for s in shops],
+            "saved_days": len({day for _, day in saved}),
             "days": days, "gap": any(g is not None and g + 1 > MAX_DAYS for g in gaps), "written": written(db, ws)}
 
 
@@ -71,6 +77,18 @@ def _stored(row: dict) -> dict:
     return {"line_key": row["line_key"], "sale_date": date.fromisoformat(row["date"]), "product_code": row["sku"][:90],
             "product_name": row["name"], "color": row["color"], "size": row["size"], "qty": row["qty"], "kind": row["kind"],
             "variation": row["variation"], "reason": row["reason"]}
+
+
+def _rows(orders: list[dict], maps: dict, mapping: dict[str, str]) -> tuple[list[dict], list[str]]:
+    """Orders read with the rules of the file import, and what could not be read."""
+    rows, errors = [], []
+    for rec in tiktoday.sales_records(orders):
+        try:
+            rows.append(sales.parse_sales_row(rec, svc.digest(f"{rec['Order ID']}|{rec['SKU ID']}"), maps,
+                                              mapping.get(rec["Product ID"], "")))
+        except ValueError as e:
+            errors.append(f"Đơn {rec['Order ID']}: {e}")
+    return rows, errors
 
 
 def _plan(db: Session, ws: uuid.UUID, rows: list[dict]) -> dict:
@@ -125,13 +143,8 @@ def preview(db: Session, ctx: Ctx, days: int) -> dict:
             orders, complete = client.orders(shop["shop_id"], since, until, max_pages=MAX_PAGES)
             if not complete:  # half a day of orders would read as a drop in sales
                 bad(f"{shop['name']}: quá nhiều đơn cho một lần. Chọn ít ngày hơn.")
-            rows = []
-            for rec in tiktoday.sales_records(orders):
-                try:
-                    rows.append(sales.parse_sales_row(rec, svc.digest(f"{rec['Order ID']}|{rec['SKU ID']}"), maps,
-                                                      mapping.get(rec["Product ID"], "")))
-                except ValueError as e:
-                    errors.append(f"Đơn {rec['Order ID']}: {e}")
+            rows, refused = _rows(orders, maps, mapping)
+            errors += refused
             read.append({"shop_id": shop["shop_id"], "name": shop["name"], "orders": len(orders), "rows": rows})
         quota = client.quota_left
     if errors:
@@ -162,6 +175,98 @@ def preview(db: Session, ctx: Ctx, days: int) -> dict:
             "warnings": warnings, "quota_left": quota}
 
 
+def _new_import(ws: uuid.UUID, shop_id: str, name: str, first: date, last: date, read_at: datetime,
+                user_id: uuid.UUID | None, by: str) -> SalesImport:
+    return SalesImport(id=uuid.uuid4(), workspace_id=ws, filename=f"TikTok Shop · {name}"[:300], file_hash=shop_id,
+                       period_start=first, period_end=last, exported_at=read_at, mode=SOURCE, rows_count=0, skipped=0,
+                       user_id=user_id, user_name=by)
+
+
+def _write(db: Session, ws: uuid.UUID, imp: SalesImport, plan: dict) -> None:
+    imp.rows_count += len(plan["write"])
+    imp.skipped += plan["same"]
+    db.flush()
+    if plan["retire"]:  # deactivate, never delete: earlier rows stay on record
+        db.execute(update(SalesLine).where(SalesLine.id.in_(plan["retire"])).values(active=False))
+    for i in range(0, len(plan["again"]), 5000):
+        db.execute(update(SalesLine).where(SalesLine.id.in_(plan["again"][i:i + 5000])).values(import_id=imp.id))
+    values = [{**v, "workspace_id": ws, "import_id": keep or imp.id, "active": True} for v, keep in plan["write"]]
+    for i in range(0, len(values), 1000):
+        db.execute(insert(SalesLine), values[i:i + 1000])
+
+
+# ---------------------------------------------------------------- days the background sync has saved
+
+def _day_over(day: str) -> datetime:
+    """From this moment a read of ``day`` is a whole day (the rule of the sales speed)."""
+    return datetime.combine(date.fromisoformat(day), time.fromisoformat(sales.FULL_DAY_CUTOFF), tiktoday.VN_TZ)
+
+
+def _import_for(db: Session, ws: uuid.UUID, shop: dict, day: str, read_at: datetime, user_id, by: str) -> SalesImport:
+    """One record per shop for a run of whole days read today. A day read before it ended gets its own, so that it is
+    never taken for a whole day; days that do not touch are never bridged, which would count the gap as zero sales."""
+    on = date.fromisoformat(day)
+    if read_at >= _day_over(day):
+        midnight = datetime.now(tiktoday.VN_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+        for imp in db.scalars(select(SalesImport).where(
+                SalesImport.workspace_id == ws, SalesImport.mode == SOURCE, SalesImport.file_hash == shop["shop_id"],
+                SalesImport.imported_at >= midnight, SalesImport.period_start <= on + timedelta(days=1),
+                SalesImport.period_end >= on - timedelta(days=1)).order_by(SalesImport.period_start)):
+            if imp.exported_at >= _day_over(imp.period_end.isoformat()):
+                imp.period_start, imp.period_end = min(imp.period_start, on), max(imp.period_end, on)
+                imp.exported_at = max(imp.exported_at, read_at)
+                return imp
+    imp = _new_import(ws, shop["shop_id"], shop["name"], on, on, read_at, user_id, by)
+    db.add(imp)
+    return imp
+
+
+def write_saved_day(db: Session, ws: uuid.UUID, shop_id: str, day: str, read_at: datetime,
+                    user_id: uuid.UUID | None) -> dict | None:
+    """Put one saved order day into the sales figures, if the shop counts as sales. The caller commits."""
+    shop = next((s for s in counted(db, ws) if s["shop_id"] == shop_id), None)
+    if shop is None:
+        return None
+    from .production_imports import get_color_maps  # imported here: that module imports this one
+    orders = store.api_orders(db, ws, shop_id, day, day)
+    rows, errors = _rows(orders, get_color_maps(db, ws), tiktok_shops.product_codes(db, ws))
+    if errors:
+        bad("TikTok trả về dòng không đọc được.", errors[:50])
+    svc.lock(db, f"prd-sales:{ws}")
+    user = db.get(m.User, user_id) if user_id else None
+    imp = _import_for(db, ws, shop, day, read_at, user_id, (user.full_name or user.email) if user else "")
+    plan = _plan(db, ws, rows)
+    _write(db, ws, imp, plan)
+    mark = db.get(TikTokSalesShop, shop_id)
+    read_up_to = min(read_at, _day_over(day))
+    if mark.synced_at is None or mark.synced_at < read_up_to:
+        mark.synced_at = read_up_to
+    done = {k: plan[k] for k in ("new", "changed", "same")}
+    if done["new"] or done["changed"]:
+        db.add(m.AuditLog(workspace_id=ws, user_id=user_id, action="production.tiktok_sales", entity="sales_import",
+                          entity_id=str(imp.id), data={**done, "day": day, "shop": shop_id}))
+    return done
+
+
+def write_saved(db: Session, ctx: Ctx) -> dict:
+    """Every saved order day of the shops that count: for days synced before this existed or before the shop counted."""
+    ws = ctx.workspace_id
+    shops = counted(db, ws)
+    if not shops:
+        bad("Chưa có shop nào được tính số bán. Bật “Tính số bán” ở Kênh bán / Shop / Sàn.")
+    total = {"new": 0, "changed": 0, "same": 0, "days": 0}
+    for shop in shops:
+        marks = store.read_days(db, ws, [shop["shop_id"]], store.ORDERS, "2000-01-01")
+        for (_, day), mark in sorted(marks.items()):
+            done = write_saved_day(db, ws, shop["shop_id"], day, mark.synced_at, ctx.user.id)
+            total["days"] += 1
+            for k in ("new", "changed", "same"):
+                total[k] += done[k]
+    if not total["days"]:
+        bad("Chưa có ngày nào được đồng bộ. Bấm Đồng bộ API ở Tài chính → TikTok Shop trước.")
+    return total
+
+
 def confirm(db: Session, ctx: Ctx, preview_id: uuid.UUID) -> dict:
     p = svc.load_preview(db, ctx, preview_id, "tiktok_sales")
     if p.status == "done":
@@ -175,19 +280,10 @@ def confirm(db: Session, ctx: Ctx, preview_id: uuid.UUID) -> dict:
     total = {"new": 0, "changed": 0, "same": 0}
     for shop in body["shops"]:
         plan = _plan(db, ws, shop["rows"])
-        imp = SalesImport(id=uuid.uuid4(), workspace_id=ws, filename=f"TikTok Shop · {shop['name']}"[:300], file_hash=shop["shop_id"],
-                          period_start=date.fromisoformat(body["since"]), period_end=date.fromisoformat(body["until"]),
-                          exported_at=read_at, mode=SOURCE, rows_count=len(plan["write"]), skipped=plan["same"],
-                          user_id=ctx.user.id, user_name=user_name(ctx))
+        imp = _new_import(ws, shop["shop_id"], shop["name"], date.fromisoformat(body["since"]),
+                          date.fromisoformat(body["until"]), read_at, ctx.user.id, user_name(ctx))
         db.add(imp)
-        db.flush()
-        if plan["retire"]:  # deactivate, never delete: earlier rows stay on record
-            db.execute(update(SalesLine).where(SalesLine.id.in_(plan["retire"])).values(active=False))
-        for i in range(0, len(plan["again"]), 5000):
-            db.execute(update(SalesLine).where(SalesLine.id.in_(plan["again"][i:i + 5000])).values(import_id=imp.id))
-        values = [{**v, "workspace_id": ws, "import_id": keep or imp.id, "active": True} for v, keep in plan["write"]]
-        for i in range(0, len(values), 1000):
-            db.execute(insert(SalesLine), values[i:i + 1000])
+        _write(db, ws, imp, plan)
         db.get(TikTokSalesShop, shop["shop_id"]).synced_at = read_at
         for k in total:
             total[k] += plan[k]

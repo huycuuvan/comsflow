@@ -5,6 +5,7 @@ import { get, put } from '../lib/api'
 import { fmtNum } from '../lib/format'
 import { Badge, Button, Empty, ErrorBox, Notice, Table, Td } from './ui'
 import { NoTikTokShop } from './tiktok-shops'
+import { TikTokCatalogue } from './production-tiktok-catalogue'
 
 interface Product {
   id: string; title: string; status: string; skus: number; seller_skus: number; stock: number | null
@@ -64,6 +65,7 @@ export function TikTokProducts({ onCodeChange }: { onCodeChange?: () => void }) 
   const quota = detail.data?.quota_left ?? data?.quota_left
   return (
     <div className="space-y-3">
+      <TikTokCatalogue />
       <Button loading={list.isPending} onClick={() => list.mutate()}>Lấy sản phẩm</Button>
       <ErrorBox error={list.error ?? choose.error} />
       {data && data.codes.length === 0 && <Notice tone="warning">Danh mục sản xuất chưa có mã nào. Tạo mã ở mục Sản phẩm rồi mới ghép được.</Notice>}

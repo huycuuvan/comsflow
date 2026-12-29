@@ -11,7 +11,7 @@ from ..core.deps import audit
 from ..engines import tiktok_costs, tiktok_sync, tiktok_dashboard
 from ..engines.common import date_range
 from ..models import FactRow
-from . import finance_orders, tiktok_shops, tiktok_store as store, tiktoday as tt
+from . import finance_orders, tiktok_sales, tiktok_shops, tiktok_store as store, tiktoday as tt
 
 # 31-day windows read past the period to find late settlements; every statement costs one API call.
 LATE_WINDOWS = 2
@@ -228,6 +228,7 @@ def sync(db, ctx, start, end):
     for shop, (sales, receipts) in snapshots.items():
         for day, block in sales.items():
             store.save_orders(db, ws, shop, day, block, now)
+            tiktok_sales.write_saved_day(db, ws, shop, day, now, ctx.user.id)
         for day, bills in receipts.items():
             store.save_bills(db, ws, shop, day, bills, now)
     db.flush()

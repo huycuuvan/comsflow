@@ -46,9 +46,10 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
     if not linked or not summary["total"] or summary["missing"]:
         issues.append("Chưa đủ dữ liệu TikToday cho mọi shop và ngày. Kiểm tra liên kết và đồng bộ đủ kỳ.")
         return result
-    if summary["total"]["unmatched"]:
-        issues.append("Còn đơn chưa có số tiền đối ứng. Kiểm tra Đối soát sao kê trước khi cộng tổng.")
-        return result
+    # An order TikTok has given no amount for yet (usually placed minutes ago) is left out and said so; the rest of
+    # the period is still shown. The warning keeps the report from counting as final, so no profit is presented.
+    if count := summary["total"]["unmatched"]:
+        issues.append(f"{count} đơn chưa có số tiền đối ứng nên chưa được tính vào báo cáo. Xem ở Đối soát sao kê.")
     if summary["total"]["review"]:
         issues.append("Có khoản chờ đối chiếu. Xem chi tiết tại Đối soát sao kê.")
 
@@ -73,7 +74,7 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
                         issues.append("Có điều chỉnh chưa ghép được với đơn trong kỳ. Xem riêng theo ngày sao kê.")
 
     for order in summary["details"]:
-        if order["state"] == "excluded":
+        if order["state"] in ("excluded", "missing"):
             continue
         key = order["shop"], order["id"]
         day, items = lines[key]

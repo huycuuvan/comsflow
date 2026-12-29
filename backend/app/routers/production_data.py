@@ -16,7 +16,7 @@ from ..core.deps import Ctx
 from ..engines.production_sales import MAX_FILE_BYTES
 from ..services import production as svc
 from ..services import production_imports as imports
-from ..services import tiktok_sales, tiktok_shops
+from ..services import production_tiktok_catalogue as catalogue, tiktok_sales, tiktok_shops
 from ..services import production_reports as rep
 from .production_deps import admin_only, can_plan, file_bytes, read
 
@@ -81,6 +81,13 @@ def sales_tiktok_sync_preview(body: SyncDays, ctx: Ctx = Depends(can_plan), db: 
     return res
 
 
+@router.post("/sales/tiktok/sync/saved")
+def sales_tiktok_sync_saved(ctx: Ctx = Depends(can_plan), db: Session = Depends(get_db)):
+    res = tiktok_sales.write_saved(db, ctx)
+    db.commit()
+    return res
+
+
 @router.post("/sales/tiktok/sync/undo")
 def sales_tiktok_sync_undo(body: SyncShop, ctx: Ctx = Depends(can_plan), db: Session = Depends(get_db)):
     res = tiktok_sales.undo(db, ctx, body.shop_id)
@@ -104,6 +111,25 @@ def sales_tiktok_products(ctx: Ctx = Depends(can_plan), db: Session = Depends(ge
 def sales_tiktok_product(product_id: str = Path(pattern=r"^\d{1,32}$"), shop_id: str = Query(pattern=r"^\d{1,32}$"),
                          ctx: Ctx = Depends(can_plan), db: Session = Depends(get_db)):
     return imports.tiktok_product(db, ctx.workspace_id, shop_id, product_id)
+
+
+class CatalogueIn(BaseModel):
+    include_unsold: bool = True
+
+
+@router.post("/sales/tiktok/catalogue/preview")
+def sales_tiktok_catalogue_preview(ctx: Ctx = Depends(can_plan), db: Session = Depends(get_db)):
+    res = catalogue.preview(db, ctx)
+    db.commit()
+    return res
+
+
+@router.post("/sales/tiktok/catalogue/{preview_id}/confirm")
+def sales_tiktok_catalogue_confirm(preview_id: uuid.UUID, body: CatalogueIn, ctx: Ctx = Depends(can_plan),
+                                   db: Session = Depends(get_db)):
+    res = catalogue.confirm(db, ctx, preview_id, include_unsold=body.include_unsold)
+    db.commit()
+    return res
 
 
 class SkuKey(BaseModel):
