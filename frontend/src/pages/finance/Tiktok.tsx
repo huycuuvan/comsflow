@@ -1,4 +1,5 @@
 import TikTokSync from '../../components/finance/TikTokSync'
+import { SyncButton, SyncProgress } from '../../components/finance/TikTokSyncJob'
 import ThresholdNotices from '../../components/finance/ThresholdNotices'
 import CostDashboard from '../../components/finance/CostDashboard'
 import OrderDashboard from '../../components/finance/OrderDashboard'
@@ -68,10 +69,11 @@ function TiktokReportView() {
           </select>
         </label>
         <div className="flex flex-wrap items-center gap-3">
-          {period && <TikTokSync key={from + to} from={from} to={to} compactButton />}
+          {period && <SyncButton from={from} to={to} />}
           <Link className="text-sm font-medium text-brand-700" to="/finance/imports">Kết nối API →</Link>
         </div>
       </div>
+      <div className="mb-4 empty:hidden"><SyncProgress /></div>
       {source === 'sync' ? <TikTokSync key={from + to} from={from} to={to} /> : <>
         {q.isLoading && <Spinner />}
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..engines import finance_planning as planning, tiktok_costs as costs
 from ..engines.common import date_range
-from . import finance, finance_planning, tiktoday, tiktok_shops
+from . import finance, finance_planning, tiktoday, tiktok_shops, tiktok_store as store
 
 
 def report(db: Session, ws, start: str, end: str):
@@ -42,6 +42,10 @@ def statements(db, ws, start, end):
     shops = tiktok_shops.active(db, ws)
     if not shops:
         return {"shops": []}
+    last = min(end, datetime.now(tiktoday.VN_TZ).date().isoformat())
+    if start <= last and not store.missing_days(db, ws, [s["shop_id"] for s in shops], store.BILLS, start, last):
+        return {"shops": [{"id": s["shop_id"], "name": s["name"], "region": s["region"], "error": "",
+                           "statements": store.statement_list(db, ws, s["shop_id"], start, last)} for s in shops]}
     since = datetime.fromisoformat(start).replace(tzinfo=tiktoday.VN_TZ)
     until = datetime.fromisoformat(end).replace(tzinfo=tiktoday.VN_TZ)
     with tiktoday.connect() as client:
@@ -54,9 +58,13 @@ def statements(db, ws, start, end):
 
 def transactions(db, ws, shop_id, statement_id, *, detail=False):
     tiktok_shops.require(db, ws, shop_id)
-    with tiktoday.connect() as client:
-        data = client.statement_transactions(shop_id, statement_id)
-        rows, source_total = tiktoday.operating_transactions(data)
-        if detail:
-            return {"transactions": rows, "sourceTotal": source_total, "complete": not data.get("next_page_token")}
-        return {**costs.statement(rows), "sourceTotal": source_total}
+    saved = store.statement_transactions(db, ws, shop_id, statement_id)
+    if saved:
+        (rows, source_total), complete = saved, True
+    else:
+        with tiktoday.connect() as client:
+            data = client.statement_transactions(shop_id, statement_id)
+        (rows, source_total), complete = tiktoday.operating_transactions(data), not data.get("next_page_token")
+    if detail:
+        return {"transactions": rows, "sourceTotal": source_total, "complete": complete}
+    return {**costs.statement(rows), "sourceTotal": source_total}

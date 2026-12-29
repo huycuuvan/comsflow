@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from ..core.db import get_db
 from ..core.deps import Ctx, finance_ctx
-from ..services import finance, finance_costs, finance_orders, finance_returns, finance_shopee, finance_tiktok_sync
+from ..services import (finance, finance_costs, finance_orders, finance_returns, finance_shopee, finance_tiktok_sync,
+                        tiktok_queue)
 
 router = APIRouter(prefix="/pnl", tags=["pnl"])
 
@@ -76,6 +77,36 @@ def tiktok_synced(date_from: str, date_to: str, detail: bool = False,
 @router.post("/tiktok/sync")
 def sync_tiktok(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     return finance_tiktok_sync.sync(db, ctx, *_period(date_from, date_to))
+
+
+@router.get("/tiktok/sync/orders")
+def tiktok_synced_orders(date_from: str, date_to: str, page: int = Query(1, ge=1, le=100_000),
+                         size: int = Query(50, ge=1, le=200), q: str = Query("", max_length=40),
+                         state: str = Query("", pattern="^(|settled|pending|excluded|missing)$"),
+                         ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_tiktok_sync.orders_page(db, ctx.workspace_id, *_period(date_from, date_to), page=page, size=size,
+                                           search=q.strip(), state=state)
+
+
+@router.get("/tiktok/sync/job")
+def sync_job(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return tiktok_queue.latest(db, ctx.workspace_id)
+
+
+@router.post("/tiktok/sync/job")
+def start_sync_job(date_from: str, date_to: str, refresh: bool = False, ctx: Ctx = Depends(finance_ctx),
+                   db: Session = Depends(get_db)):
+    return tiktok_queue.start(db, ctx, *_period(date_from, date_to), refresh=refresh)
+
+
+@router.post("/tiktok/sync/job/cancel")
+def cancel_sync_job(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return tiktok_queue.cancel(db, ctx)
+
+
+@router.post("/tiktok/sync/job/resume")
+def resume_sync_job(ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return tiktok_queue.resume(db, ctx)
 
 
 @router.get("/tiktok/orders")

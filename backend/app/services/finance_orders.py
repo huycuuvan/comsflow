@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..engines import tiktok, tiktok_orders
-from . import finance, tiktok_shops, tiktoday
+from . import finance, tiktok_shops, tiktok_store as store, tiktoday
 
 
 def report(db: Session, ws: UUID, date_from: str, date_to: str) -> dict:
@@ -40,6 +40,7 @@ def _shop_orders(client, shop_id, start, end, cutoff):
     for _ in range(500):
         data = client._call("POST", f"/shop/v1/shops/{shop_id}/orders/search", params=params,
                             json={"create_time_ge": since, "create_time_lt": until})
+        data = tiktoday.with_empty_list(data, "orders")
         if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
             raise tiktoday.TikTodayError("TikToday chưa trả danh sách đơn hợp lệ.")
         if data.get("total_count") is not None:
@@ -87,6 +88,8 @@ def stats(db: Session, ws: UUID, date_from: str, date_to: str):
               "compare": compare, "today": last == now.date()}
     if not linked:
         return {**result, "products": [], "orders": [], "excluded": {}}
+    if store.has_data(db, ws):
+        return {**result, **_saved_stats(db, ws, linked, date_from, last.isoformat(), since.date().isoformat(), cutoff)}
     try:
         with tiktoday.connect() as client:
             shops = [{"id": s["shop_id"], "start": date_from,
@@ -96,3 +99,24 @@ def stats(db: Session, ws: UUID, date_from: str, date_to: str):
             return {**result, **stats}
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
         raise HTTPException(422, "Dữ liệu đơn TikToday không hợp lệ. Hãy kiểm tra nguồn và thử lại.") from None
+
+
+def _saved_stats(db: Session, ws: UUID, linked: list[dict], first: str, last: str, since: str, cutoff: int | None) -> dict:
+    """The same statistics from the synced days. A period with a day never read shows no total at all."""
+    ids = [s["shop_id"] for s in linked]
+    require_synced(db, ws, ids, first, last)
+    compare = since != first and not store.missing_days(db, ws, ids, store.ORDERS, since, since)
+    start = since if compare else first
+    shops = [{"id": sid, "start": first,
+              "orders": store.api_orders(db, ws, sid, start, last, cutoff=cutoff if compare else None)} for sid in ids]
+    stats = tiktok_orders.placed_orders(shops, tiktok_shops.product_codes(db, ws), finance.build_resolver(db, ws))
+    read_at = store.oldest_read(db, ws, ids, store.ORDERS, first, last)
+    return {**stats, "compare": compare, "at": read_at.astimezone(tiktoday.VN_TZ).strftime("%H:%M %d/%m"), "saved": True}
+
+
+def require_synced(db: Session, ws: UUID, shop_ids: list[str], first: str, last: str) -> None:
+    missing = store.missing_days(db, ws, shop_ids, store.ORDERS, first, last)
+    if missing:
+        shown = ", ".join(date.fromisoformat(d).strftime("%d/%m") for d in missing[:3])
+        raise HTTPException(422, f"Còn {len(missing)} ngày chưa đồng bộ ({shown}{'…' if len(missing) > 3 else ''}). "
+                                 "Bấm Đồng bộ đơn hàng để lấy dữ liệu của kỳ này.")

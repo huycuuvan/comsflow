@@ -50,6 +50,13 @@ def _vnd(value):
     raise TikTodayError("Số tiền TikToday không hợp lệ hoặc không phải số nguyên VND.")
 
 
+def with_empty_list(data, field):
+    """A search with no result comes back without its list at all, only ``total_count`` 0."""
+    if isinstance(data, dict) and field not in data and str(data.get("total_count")) == "0":
+        return {**data, field: []}
+    return data
+
+
 def finance_pages(client, path, field, params):
     """Follow opaque TikToday tokens. Never present an incomplete statement as final."""
     seen, rows = set(), []
@@ -60,7 +67,7 @@ def finance_pages(client, path, field, params):
         checks = {"sum_est_settlement_amount": "est_settlement_amount", "sum_est_revenue_amount": "est_revenue_amount"}
     identifiers = set()
     for _ in range(100):
-        data = client._call("GET", path, params={**params, "page_size": PAGE_SIZE})
+        data = with_empty_list(client._call("GET", path, params={**params, "page_size": PAGE_SIZE}), field)
         if not isinstance(data, dict) or not isinstance(data.get(field), list):
             raise TikTodayError("TikToday chưa trả danh sách hợp lệ. Hãy thử lại sau.")
         if not all(isinstance(row, dict) for row in data[field]):
@@ -109,9 +116,12 @@ class Client:
         self._base = base_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {key}"}
         self.quota_left: str | None = None
+        self.throttle = None  # called before every request by callers that send many at once
 
     def _call(self, method: str, path: str, **kw: Any) -> Any:
         for attempt in range(1, RATE_LIMIT_TRIES + 1):
+            if self.throttle:
+                self.throttle()
             try:
                 res = self._http.request(method, f"{self._base}{path}", headers=self._headers, **kw)
             except httpx.HTTPError as e:
@@ -188,7 +198,8 @@ class Client:
                 "update_time_lt": int(until.timestamp())}
         tokens, ids, expected = set(), set(), None
         for _ in range(500):
-            data = self._call("POST", f"/shop/v1/shops/{shop_id}/orders/search", params=params, json=body)
+            data = with_empty_list(
+                self._call("POST", f"/shop/v1/shops/{shop_id}/orders/search", params=params, json=body), "orders")
             if not isinstance(data, dict) or not isinstance(data.get("orders"), list):
                 raise TikTodayError("Danh sách đơn hủy chưa hợp lệ.")
             if data.get("total_count") is not None:

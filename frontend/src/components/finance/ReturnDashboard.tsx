@@ -13,6 +13,7 @@ import ReturnCancellations from './ReturnCancellations'
 import ReturnInsights from './ReturnInsights'
 import ReturnDetailDrawer, { ReturnList } from './ReturnDetailDrawer'
 import { isRefund, refundSourceMissing, type Basis, type Detail, type Report } from './ReturnTypes'
+import { SyncButton, SyncProgress } from './TikTokSyncJob'
 
 const tabs = [
   ['overview', 'Tổng quan', ChartNoAxesCombined], ['refunds', 'Trả hàng / Hoàn tiền', PackageOpen],
@@ -128,8 +129,12 @@ export default function ReturnDashboard() {
           <option value="">Tất cả shop</option>
           {[...choices].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
-        <Button variant="secondary" size="sm" className="ml-auto" loading={query.isFetching} onClick={() => query.refetch()}><RefreshCw size={14} />Tải lại</Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {basis === 'placed' && <SyncButton from={from} to={to} label="Đồng bộ đơn hàng" />}
+          <Button variant="secondary" size="sm" loading={query.isFetching} onClick={() => query.refetch()}><RefreshCw size={14} />Tải lại</Button>
+        </div>
       </div>
+      <SyncProgress />
       <details className="text-xs leading-5 text-ink-500">
         <summary className="cursor-pointer font-medium text-teal-800">{basis === 'placed'
           ? 'Cách tính tỷ lệ trên đơn đặt trong kỳ' : 'Cách tính theo ngày phát sinh'}</summary>

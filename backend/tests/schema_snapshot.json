@@ -3013,6 +3013,194 @@
   ],
   "unique": []
  },
+ "tt_order_items": {
+  "columns": {
+   "cancel_reason": "VARCHAR(500) NOT NULL",
+   "cancel_user": "VARCHAR(40) NOT NULL",
+   "display_status": "VARCHAR(60) NOT NULL",
+   "item_id": "VARCHAR(64) NOT NULL",
+   "line_no": "INTEGER NOT NULL",
+   "line_status": "VARCHAR(60) NOT NULL",
+   "order_id": "VARCHAR(64) NOT NULL",
+   "package_status": "VARCHAR(60) NOT NULL",
+   "product_id": "VARCHAR(32) NOT NULL",
+   "product_image": "TEXT NOT NULL",
+   "product_name": "VARCHAR(300) NOT NULL",
+   "quantity": "INTEGER",
+   "refund_status": "VARCHAR(60) NOT NULL",
+   "return_quantity": "INTEGER",
+   "return_status": "VARCHAR(60) NOT NULL",
+   "sale_price": "BIGINT",
+   "seller_sku": "VARCHAR(100) NOT NULL",
+   "shipping_provider": "VARCHAR(200) NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "sku_id": "VARCHAR(64) NOT NULL",
+   "sku_image": "TEXT NOT NULL",
+   "sku_name": "VARCHAR(500) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "shop_id",
+   "order_id",
+   "line_no"
+  ],
+  "unique": []
+ },
+ "tt_orders": {
+  "columns": {
+   "buyer_key": "VARCHAR(64) NOT NULL",
+   "cancel_initiator": "VARCHAR(40) NOT NULL",
+   "cancel_reason": "VARCHAR(500) NOT NULL",
+   "cancel_time": "BIGINT NOT NULL",
+   "collection_time": "BIGINT NOT NULL",
+   "create_time": "BIGINT NOT NULL",
+   "delivery_time": "BIGINT NOT NULL",
+   "order_day": "DATE NOT NULL",
+   "order_id": "VARCHAR(64) NOT NULL",
+   "province": "VARCHAR(60) NOT NULL",
+   "shipping_provider": "VARCHAR(200) NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "status": "VARCHAR(40) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "shop_id",
+   "order_id"
+  ],
+  "unique": []
+ },
+ "tt_pending": {
+  "columns": {
+   "components": "JSONB",
+   "net": "BIGINT NOT NULL",
+   "order_day": "DATE NOT NULL",
+   "order_id": "VARCHAR(64) NOT NULL",
+   "revenue": "BIGINT NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "transaction_id": "VARCHAR(64) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "shop_id",
+   "transaction_id"
+  ],
+  "unique": []
+ },
+ "tt_statements": {
+  "columns": {
+   "adjustment_amount": "BIGINT NOT NULL",
+   "fee_amount": "BIGINT NOT NULL",
+   "net": "BIGINT NOT NULL",
+   "payment_status": "VARCHAR(40) NOT NULL",
+   "revenue": "BIGINT NOT NULL",
+   "revenue_amount": "BIGINT NOT NULL",
+   "review": "INTEGER NOT NULL",
+   "settlement": "BIGINT NOT NULL",
+   "shipping_amount": "BIGINT NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "statement_day": "DATE NOT NULL",
+   "statement_id": "VARCHAR(32) NOT NULL",
+   "tx_count": "INTEGER NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "shop_id",
+   "statement_id"
+  ],
+  "unique": []
+ },
+ "tt_sync_days": {
+  "columns": {
+   "day": "DATE NOT NULL",
+   "kind": "VARCHAR(8) NOT NULL",
+   "review": "INTEGER NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "synced_at": "TIMESTAMP WITH TIME ZONE NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "shop_id",
+   "kind",
+   "day"
+  ],
+  "unique": []
+ },
+ "tt_sync_jobs": {
+  "columns": {
+   "created_at": "TIMESTAMP WITH TIME ZONE NOT NULL",
+   "created_by": "UUID",
+   "date_from": "DATE NOT NULL",
+   "date_to": "DATE NOT NULL",
+   "finished_at": "TIMESTAMP WITH TIME ZONE",
+   "id": "UUID NOT NULL",
+   "status": "VARCHAR(12) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "id"
+  ],
+  "unique": []
+ },
+ "tt_sync_tasks": {
+  "columns": {
+   "attempts": "INTEGER NOT NULL",
+   "day": "DATE NOT NULL",
+   "error": "TEXT NOT NULL",
+   "id": "BIGINT NOT NULL",
+   "job_id": "UUID NOT NULL",
+   "kind": "VARCHAR(8) NOT NULL",
+   "locked_until": "TIMESTAMP WITH TIME ZONE",
+   "run_after": "TIMESTAMP WITH TIME ZONE NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "status": "VARCHAR(10) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "id"
+  ],
+  "unique": [
+   [
+    "day",
+    "job_id",
+    "kind",
+    "shop_id"
+   ]
+  ]
+ },
+ "tt_transactions": {
+  "columns": {
+   "adjustment": "BIGINT NOT NULL",
+   "ads_parts": "JSONB NOT NULL",
+   "fee": "BIGINT NOT NULL",
+   "fees": "JSONB NOT NULL",
+   "label": "VARCHAR(120)",
+   "order_day": "DATE",
+   "order_id": "VARCHAR(64) NOT NULL",
+   "position": "INTEGER NOT NULL",
+   "revenue": "BIGINT NOT NULL",
+   "seller_discount": "BIGINT NOT NULL",
+   "settlement": "BIGINT NOT NULL",
+   "shipping": "BIGINT NOT NULL",
+   "shipping_parts": "JSONB NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "statement_day": "DATE NOT NULL",
+   "statement_id": "VARCHAR(32) NOT NULL",
+   "transaction_id": "VARCHAR(64) NOT NULL",
+   "type": "VARCHAR(80) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "shop_id",
+   "transaction_id"
+  ],
+  "unique": []
+ },
  "unit_costs": {
   "columns": {
    "cost": "BIGINT NOT NULL",
