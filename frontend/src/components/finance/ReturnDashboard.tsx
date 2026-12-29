@@ -98,9 +98,9 @@ export default function ReturnDashboard() {
     <PageHeader title="Hoàn / Hủy · TikTok Shop"
       actions={<div className="flex flex-wrap items-center gap-0.5 rounded-xl border border-ink-100 bg-white p-1">
         {presets.map(([name, a, b]) => <button key={name} aria-pressed={!custom && from === a && to === b}
-          onClick={() => apply(a, b)} className="rounded-lg px-1.5 py-2 text-xs font-semibold text-ink-600 aria-pressed:bg-orange-50 aria-pressed:text-brand-700 sm:px-3">{name}</button>)}
+          onClick={() => apply(a, b)} className="rounded-lg px-1.5 py-2 text-xs font-semibold text-ink-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 sm:px-3">{name}</button>)}
         <button aria-pressed={custom || !presets.some(([, a, b]) => a === from && b === to)}
-          onClick={() => { setCustom(!custom); setDraft(period) }} className="rounded-lg px-1.5 py-2 text-xs font-semibold text-ink-600 aria-pressed:bg-orange-50 aria-pressed:text-brand-700 sm:px-3">Tùy chọn</button>
+          onClick={() => { setCustom(!custom); setDraft(period) }} className="rounded-lg px-1.5 py-2 text-xs font-semibold text-ink-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 sm:px-3">Tùy chọn</button>
       </div>} />
     <div className="min-w-0 space-y-4">
       {custom && <div className="flex flex-wrap items-center justify-end gap-2 text-xs">

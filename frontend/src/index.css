@@ -2,19 +2,19 @@
 @import "tailwindcss";
 
 /*
- * Design tokens: Modern SaaS / Clean Admin dashboard, light theme with orange accents.
- * #F97316 (brand-500) is for the logo, icons, charts and markers. Anything with white text, and orange text,
- * uses the darker #C2410C (brand-600/700) so it passes WCAG AA; hover is #9A3412 (brand-800).
+ * Design tokens: Modern SaaS / Clean Admin dashboard, light theme, teal-green from the ComsNex logo.
+ * brand-500 (#0F9477) is for icons, charts and markers. Anything with white text, and brand-coloured text,
+ * uses the darker brand-600/700 so it passes WCAG AA; hover is brand-800. Orange is left for warnings and chart series.
  * ink-300 is for icons only, never for text.
  */
 @theme {
-  --color-brand-50: #fff3e8;
-  --color-brand-100: #ffedd5;
-  --color-brand-200: #fed7aa;
-  --color-brand-500: #f97316;
-  --color-brand-600: #c2410c;
-  --color-brand-700: #c2410c;
-  --color-brand-800: #9a3412;
+  --color-brand-50: #e6f7f1;
+  --color-brand-100: #ccefe3;
+  --color-brand-200: #99dcc8;
+  --color-brand-500: #0f9477;
+  --color-brand-600: #0a7a65;
+  --color-brand-700: #08695a;
+  --color-brand-800: #0a4a42;
 
   --color-ink-900: #1f2937;
   --color-ink-800: #1f2937;
@@ -102,15 +102,15 @@ label.field > span { @apply mb-1.5 block text-[13px] font-medium text-ink-700; }
 .recharts-tooltip-cursor { fill: #f6f7fb; }
 
 /*
- * The returns workspace follows the team's V25 app: slate neutrals, a brighter orange for filled buttons, 10px cards and
+ * The returns workspace follows the team's V25 app: slate neutrals, 10px cards and
  * quieter 20px page titles. Everything stays scoped to .v25 (the returns shell), so the rest of the ERP is untouched.
  */
 .v25 {
-  --color-brand-500: #f97316;
-  --color-brand-600: #ea580c;
-  --color-brand-700: #c2410c;
-  --color-brand-800: #9a3412;
-  --color-brand-50: #fff7ed;
+  --color-brand-500: #0f9477;
+  --color-brand-600: #0a7a65;
+  --color-brand-700: #08695a;
+  --color-brand-800: #0a4a42;
+  --color-brand-50: #e6f7f1;
   --color-ink-900: #0f172a;
   --color-ink-800: #0f172a;
   --color-ink-700: #334155;
@@ -129,18 +129,18 @@ label.field > span { @apply mb-1.5 block text-[13px] font-medium text-ink-700; }
 .v25 button:not(:disabled), .v25 [role="tab"] { cursor: pointer; }
 
 /*
- * The production workspace: orange and white. Neutral greys carry the layout; orange is kept for the primary action, the current
- * item and the numbers that need attention. Filled orange is #c2410c so white text passes WCAG AA; #ea580c marks bars and charts.
+ * The production workspace: teal and white. Neutral greys carry the layout; the brand colour is kept for the primary action,
+ * the current item and the numbers that need attention.
  * The tokens also sit on <body> while the shell is mounted, so dialogs and dropdowns (portals) look the same.
  */
 .prd, body.prd-ui {
-  --color-brand-50: #fff4ec;
-  --color-brand-100: #ffe4d1;
-  --color-brand-200: #f3b58f;
-  --color-brand-500: #ea580c;
-  --color-brand-600: #c2410c;
-  --color-brand-700: #c2410c;
-  --color-brand-800: #9a3412;
+  --color-brand-50: #e6f7f1;
+  --color-brand-100: #ccefe3;
+  --color-brand-200: #99dcc8;
+  --color-brand-500: #0f9477;
+  --color-brand-600: #0a7a65;
+  --color-brand-700: #08695a;
+  --color-brand-800: #0a4a42;
   --color-ink-900: #19191c;
   --color-ink-800: #19191c;
   --color-ink-700: #3b3b42;
@@ -202,3 +202,23 @@ input.size-input.has-quantity { background: var(--sz-bg); border-color: var(--sz
 .badge-priority.p-high { color: #9a3412; background: #fff7ed; border-color: #fdba74; }
 .badge-priority.p-urgent { color: #b91c1c; background: #fef2f2; border-color: #fca5a5; }
 @media print { .badge-priority, .size-head { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+
+/*
+ * Sidebars carry the logo's gradient. The colour tokens are redefined inside, so their rows keep the same classes:
+ * "ink" becomes light text and "brand" the translucent white of the current item.
+ */
+.sidebar-brand {
+  background: linear-gradient(170deg, #0a3a3a 0%, #0a4f47 55%, #08695a 100%);
+  color: #fff;
+  --color-ink-900: #ffffff; --color-ink-800: #ffffff; --color-ink-700: #e3f4ee; --color-ink-500: #c4e5dc; --color-ink-300: #8fc7b9;
+  --color-ink-200: rgb(255 255 255 / 0.24); --color-ink-100: rgb(255 255 255 / 0.14); --color-ink-50: rgb(255 255 255 / 0.1);
+  --color-muted: rgb(255 255 255 / 0.1); --color-subtle: rgb(255 255 255 / 0.08);
+  --color-brand-50: rgb(255 255 255 / 0.18); --color-brand-100: rgb(255 255 255 / 0.22); --color-brand-200: rgb(255 255 255 / 0.34);
+  --color-brand-500: #ffffff; --color-brand-600: #ffffff; --color-brand-700: #ffffff; --color-brand-800: #e3f4ee;
+}
+.sidebar-brand .bg-white { background-color: rgb(255 255 255 / 0.1); }
+
+/* Primary actions use the same gradient; on a sidebar, which already has it, they are white. */
+button.bg-brand-600, a.bg-brand-600 { background-image: linear-gradient(135deg, #0a4a42 0%, #0a6b59 55%, #0b8069 100%); }
+button.bg-brand-600:enabled:hover, a.bg-brand-600:hover { filter: brightness(1.12); }
+.sidebar-brand button.bg-brand-600, .sidebar-brand a.bg-brand-600 { background: #fff; color: #08695a; }

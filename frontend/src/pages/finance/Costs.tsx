@@ -79,7 +79,7 @@ function PriceEntry({ entry, close, onChanged }: { entry: Entry; close: () => vo
         { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
       const a = document.createElement('a')
       a.href = url
-      a.download = 'ComsFlow-Gia-von.xlsx'
+      a.download = 'ComsNex-Gia-von.xlsx'
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     },

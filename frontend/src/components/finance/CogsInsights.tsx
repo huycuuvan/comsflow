@@ -14,7 +14,7 @@ export default function CogsInsights({ rows, inspect }: CogsPanel) {
       </div>
       {!groups.length && <Empty>Không có cảnh báo giá vốn trong dữ liệu đang xem.</Empty>}
       {groups.map(g => <button key={g.name} onClick={() => inspect({ title: g.name, rows: g.rows })}
-        className="flex w-full flex-wrap justify-between gap-2 border-b border-ink-100 py-3 text-left text-sm hover:bg-orange-50/50">
+        className="flex w-full flex-wrap justify-between gap-2 border-b border-ink-100 py-3 text-left text-sm hover:bg-brand-50/50">
         <span className="min-w-0 flex-1 basis-40 break-words">{g.name.replace('Chưa có cost cho', 'Thiếu giá vốn cho')} ↗
           <span className="mt-1 block text-xs text-ink-500">{[...new Set(g.rows.map(r => r.code))].slice(0, 5).join(' · ')}</span>
         </span><b>{fmtVnd(g.net)}</b>

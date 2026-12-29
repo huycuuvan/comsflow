@@ -15,11 +15,11 @@ function Goals({ scope, month }: { scope: string; month: string }) {
     <section className="min-w-0 rounded-2xl border border-ink-100 bg-white p-5 shadow-sm">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 font-semibold"><Target size={18} className="text-brand-600" />Mục tiêu tháng {month.slice(5)}/{month.slice(0, 4)}</h2>
-        <Link to="/finance/cashbook" aria-label="Mở kế hoạch và mục tiêu" className="rounded-full bg-orange-50 p-2 text-brand-700"><ArrowUpRight size={16} /></Link>
+        <Link to="/finance/cashbook" aria-label="Mở kế hoạch và mục tiêu" className="rounded-full bg-brand-50 p-2 text-brand-700"><ArrowUpRight size={16} /></Link>
       </div>
       {q.isLoading && <Spinner />}
       <ErrorBox error={q.error} onRetry={() => q.refetch()} />
-      {goals?.length === 0 && <div className="mt-4 rounded-xl bg-linear-to-br from-orange-50 to-amber-50/40 p-4 text-sm">
+      {goals?.length === 0 && <div className="mt-4 rounded-xl bg-linear-to-br from-brand-50 to-brand-50/40 p-4 text-sm">
         <p className="mb-2 text-ink-600">Chưa có mục tiêu tính từ báo cáo lãi lỗ cho {CHANNEL_LABEL[scope].toLowerCase()}.</p>
         <Link to="/finance/cashbook" className="font-semibold text-brand-700">Mở kế hoạch → Chọn Mục tiêu</Link>
       </div>}
@@ -61,7 +61,7 @@ export default function OverviewSummary({ total, before, available, scope, to, r
         {available && total.profit != null ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <span className="rounded-lg bg-white/12 px-2.5 py-1">Biên lợi nhuận <b>{fmtPct(margin, 2)}</b></span>
           <span>{change == null ? 'Chưa đủ dữ liệu kỳ trước' : (change > 0 ? '+' : '') + fmtVnd(change) + (growth == null ? '' : ' (' + fmtPct(growth) + ')') + ' so với kỳ trước'}</span>
-        </div> : <Link className="w-fit rounded-lg bg-orange-100 px-3 py-2 text-sm font-semibold text-orange-950" to={scope === 'retail' ? '/finance/retail' : '/finance/imports'}>{scope === 'retail' ? 'Xem đơn bán lẻ' : 'Kiểm tra kết nối'} →</Link>}
+        </div> : <Link className="w-fit rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800" to={scope === 'retail' ? '/finance/retail' : '/finance/imports'}>{scope === 'retail' ? 'Xem đơn bán lẻ' : 'Kiểm tra kết nối'} →</Link>}
         <p className="mt-3 text-xs text-teal-100">{!available ? 'Chọn kỳ khác hoặc kiểm tra nguồn dữ liệu của kênh.' : (!ready ? 'Tạm tính · Còn thiếu dữ liệu' : 'Sau chi phí bổ sung') + ' · Chưa xác nhận tiền về'}</p>
       </section>
       <Goals scope={scope} month={to.slice(0, 7)} />

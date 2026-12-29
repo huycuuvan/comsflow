@@ -9,7 +9,7 @@ import { session } from '../../lib/api'
 import { CATEGORIES, categoryOf, usePinned, useRecent } from '../../lib/hub'
 import { SETTINGS_PATH, useTabApp } from '../../lib/tab'
 import { ROLE_LABEL, initialOf } from './account'
-import wordmark from '../../assets/comsflow-wordmark.png'
+import wordmark from '../../assets/comsnex-wordmark-white.png'
 
 const CAT_ICON: Record<string, LucideIcon> = { warehouse: Package, sales: ShoppingCart, finance: Wallet, admin: Database }
 const HEADING = 'px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-500'
@@ -140,10 +140,10 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
   return (
     <aside id="app-sidebar" aria-label="Điều hướng chính"
-      className={clsx('fixed inset-y-0 left-0 z-50 flex w-64 max-w-[86vw] shrink-0 flex-col border-r border-ink-100 bg-white transition-[transform,visibility] xl:visible xl:static xl:z-auto xl:translate-x-0', open ? 'visible translate-x-0 shadow-xl' : 'invisible -translate-x-full')}>
+      className={clsx('fixed inset-y-0 left-0 z-50 flex w-64 max-w-[86vw] shrink-0 flex-col sidebar-brand border-r border-ink-100 transition-[transform,visibility] xl:visible xl:static xl:z-auto xl:translate-x-0', open ? 'visible translate-x-0 shadow-xl' : 'invisible -translate-x-full')}>
       <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-ink-100 px-5">
         <Link to="/" onClick={onClose} className="flex min-w-0 items-center gap-2">
-          <img src={wordmark} alt="COMS-FLOW" className="h-10 w-auto object-contain object-left" />
+          <img src={wordmark} alt="ComsNex" className="h-10 w-auto object-contain object-left" />
           <span className="rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-bold text-brand-700">ERP</span>
         </Link>
         <button type="button" className="grid h-10 w-10 place-items-center rounded-lg text-ink-500 hover:bg-muted xl:hidden" onClick={onClose} aria-label="Đóng menu"><X className="h-5 w-5" /></button>
