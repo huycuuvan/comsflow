@@ -202,3 +202,23 @@ input.size-input.has-quantity { background: var(--sz-bg); border-color: var(--sz
 .badge-priority.p-high { color: #9a3412; background: #fff7ed; border-color: #fdba74; }
 .badge-priority.p-urgent { color: #b91c1c; background: #fef2f2; border-color: #fca5a5; }
 @media print { .badge-priority, .size-head { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+
+/*
+ * Sidebars carry the logo's gradient. The colour tokens are redefined inside, so their rows keep the same classes:
+ * "ink" becomes light text and "brand" the translucent white of the current item.
+ */
+.sidebar-brand {
+  background: linear-gradient(170deg, #0a3a3a 0%, #0a4f47 55%, #08695a 100%);
+  color: #fff;
+  --color-ink-900: #ffffff; --color-ink-800: #ffffff; --color-ink-700: #e3f4ee; --color-ink-500: #c4e5dc; --color-ink-300: #8fc7b9;
+  --color-ink-200: rgb(255 255 255 / 0.24); --color-ink-100: rgb(255 255 255 / 0.14); --color-ink-50: rgb(255 255 255 / 0.1);
+  --color-muted: rgb(255 255 255 / 0.1); --color-subtle: rgb(255 255 255 / 0.08);
+  --color-brand-50: rgb(255 255 255 / 0.18); --color-brand-100: rgb(255 255 255 / 0.22); --color-brand-200: rgb(255 255 255 / 0.34);
+  --color-brand-500: #ffffff; --color-brand-600: #ffffff; --color-brand-700: #ffffff; --color-brand-800: #e3f4ee;
+}
+.sidebar-brand .bg-white { background-color: rgb(255 255 255 / 0.1); }
+
+/* Primary actions use the same gradient; on a sidebar, which already has it, they are white. */
+button.bg-brand-600, a.bg-brand-600 { background-image: linear-gradient(135deg, #0a4a42 0%, #0a6b59 55%, #0b8069 100%); }
+button.bg-brand-600:enabled:hover, a.bg-brand-600:hover { filter: brightness(1.12); }
+.sidebar-brand button.bg-brand-600, .sidebar-brand a.bg-brand-600 { background: #fff; color: #08695a; }

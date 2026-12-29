@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import { ClipboardCheck, ClipboardList, LayoutDashboard, LayoutGrid, Menu, PackageCheck, PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
-import mark from '../assets/comsnex-mark.png'
+import mark from '../assets/comsnex-mark-white.png'
 import { useAuth } from '../context/AuthContext'
 import { MODULE_NAV, type NavItem } from '../lib/modules'
 import { useTabApp } from '../lib/tab'
@@ -58,13 +58,13 @@ export default function ProductionShell() {
     }
     const foot = clsx('flex min-h-[38px] w-full items-center gap-3 rounded-[9px] text-[13.5px] text-ink-500 transition hover:bg-ink-50 hover:text-ink-900', small ? 'justify-center' : 'px-3 text-left')
     return (
-      <aside className={clsx('flex h-full shrink-0 flex-col border-r border-ink-100 bg-white px-3 py-3.5', small ? 'w-[76px]' : 'w-[248px]')} aria-label="Điều hướng Quản lý sản xuất">
+      <aside className={clsx('sidebar-brand flex h-full shrink-0 flex-col border-r border-ink-100 px-3 py-3.5', small ? 'w-[76px]' : 'w-[248px]')} aria-label="Điều hướng Quản lý sản xuất">
         <Link to="/production" className={clsx('mb-4 flex items-center gap-2.5', small ? 'justify-center' : 'px-2')} aria-label="ComsNex, về tổng quan sản xuất">
           <img src={mark} alt="" className="h-9 w-9 shrink-0 object-contain" />
           {!small && <span className="min-w-0 leading-tight"><b className="block text-base font-bold text-ink-900">ComsNex</b><small className="block truncate text-[12.5px] text-ink-500">{workspace?.name ?? 'Sản xuất'}</small></span>}
         </Link>
         {perms.order && (
-          <Link to={NEW} className={clsx(buttonClass('primary'), 'mb-3.5 !text-white', small && '!px-0')} title={small ? 'Tạo lệnh sản xuất' : undefined} aria-label={small ? 'Tạo lệnh sản xuất' : undefined}>
+          <Link to={NEW} className={clsx(buttonClass('primary'), 'mb-3.5', small && '!px-0')} title={small ? 'Tạo lệnh sản xuất' : undefined} aria-label={small ? 'Tạo lệnh sản xuất' : undefined}>
             <Plus className="h-[18px] w-[18px]" aria-hidden />{!small && 'Tạo lệnh sản xuất'}
           </Link>
         )}

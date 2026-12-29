@@ -40,7 +40,7 @@ export function FlowHeader({ title, subtitle, step = null, actions, steps = true
   )
   return (
     <>
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-500">COMS FLOW / Quản lý hàng hoàn</div>
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-500">ComsNex / Quản lý hàng hoàn</div>
       <PageHeader title={title} subtitle={subtitle} actions={actions ?? fallback} />
       {steps && <FlowSteps current={step} />}
     </>
