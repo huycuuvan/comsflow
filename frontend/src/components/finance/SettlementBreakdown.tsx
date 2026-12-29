@@ -12,31 +12,33 @@ function ChargeOrders({ charge, flagged, source, onClose }: {
   const [highOnly, setHighOnly] = useState(flagged)
   const rows = charge.lines.filter(l => (!highOnly || l.high) && l.order.includes(query.trim()))
   return <Drawer wide open title={charge.name} subtitle={source} onClose={onClose}>
-    <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-linear-to-br from-[#163339] to-[#0d7268] p-4 text-white">
-      <div><p className="text-xs text-teal-100">Tổng trong kỳ</p><b>{fmtVnd(charge.amount)}</b></div>
-      <div><p className="text-xs text-teal-100">{fmtNum(rows.length)} dòng đang xem</p><b>{fmtVnd(rows.reduce((n, l) => n + l.amount, 0))}</b></div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-linear-to-br from-[#163339] to-[#0d7268] p-4 text-white">
+        <div><p className="text-xs text-teal-100">Tổng trong kỳ</p><b>{fmtVnd(charge.amount)}</b></div>
+        <div><p className="text-xs text-teal-100">{fmtNum(rows.length)} dòng đang xem</p><b>{fmtVnd(rows.reduce((n, l) => n + l.amount, 0))}</b></div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <input type="search" className="min-w-0 flex-1" placeholder="Tìm mã đơn" aria-label="Tìm mã đơn" value={query} onChange={e => setQuery(e.target.value)} />
+        {!!charge.flagged && <label className="flex items-center gap-2 text-sm text-amber-800">
+          <input type="checkbox" checked={highOnly} onChange={e => setHighOnly(e.target.checked)} />
+          Chỉ xem phí cao ({fmtNum(charge.flagged)})
+        </label>}
+      </div>
+      {charge.baseline != null && <p className="text-xs text-ink-600">Đánh dấu khi tỷ lệ phí trên doanh thu đơn từ gấp đôi mức trung vị {fmtPct(charge.baseline, 2)} của các đơn chịu phí này.</p>}
+      {!rows.length ? <Empty>Không có dòng phù hợp.</Empty> :
+        <div className="prd"><Table stack paginate unit="dòng" pageParam="feeOrder" resetKey={query + String(highOnly)} head={[
+          { label: 'Mã đơn' }, { label: 'Doanh thu đơn', right: true }, { label: 'Số tiền', right: true }, { label: '% trên đơn', right: true },
+        ]}>
+          {rows.map((l, i) => <tr key={i}>
+            <Td label="Mã đơn" className="break-all">{l.order || 'Chưa có mã đơn'}<div className="text-xs text-ink-500">{fmtDate(l.date)}</div></Td>
+            <Td right label="Doanh thu đơn">{fmtVnd(l.revenue || null)}</Td>
+            <Td right label="Số tiền">{fmtVnd(l.amount)}</Td>
+            <Td right label="% trên đơn">{fmtPct(l.revenue > 0 ? l.amount / l.revenue : null, 2)}
+              {l.high && <div className="text-xs font-medium text-amber-800">Phí cao</div>}</Td>
+          </tr>)}
+        </Table></div>}
+      <p className="text-xs text-ink-500">Các dòng chưa xác định và giao dịch thiếu mã được giữ riêng. Các khoản đã rõ được gộp theo đơn.</p>
     </div>
-    <div className="flex flex-wrap items-center gap-3">
-      <input type="search" className="min-w-0 flex-1" placeholder="Tìm mã đơn" aria-label="Tìm mã đơn" value={query} onChange={e => setQuery(e.target.value)} />
-      {!!charge.flagged && <label className="flex items-center gap-2 text-sm text-amber-800">
-        <input type="checkbox" checked={highOnly} onChange={e => setHighOnly(e.target.checked)} />
-        Chỉ xem phí cao ({fmtNum(charge.flagged)})
-      </label>}
-    </div>
-    {charge.baseline != null && <p className="text-xs text-ink-600">Đánh dấu khi tỷ lệ phí trên doanh thu đơn từ gấp đôi mức trung vị {fmtPct(charge.baseline, 2)} của các đơn chịu phí này.</p>}
-    {!rows.length ? <Empty>Không có dòng phù hợp.</Empty> :
-      <div className="prd"><Table stack paginate unit="dòng" pageParam="feeOrder" resetKey={query + String(highOnly)} head={[
-        { label: 'Mã đơn' }, { label: 'Doanh thu đơn', right: true }, { label: 'Số tiền', right: true }, { label: '% trên đơn', right: true },
-      ]}>
-        {rows.map((l, i) => <tr key={i}>
-          <Td label="Mã đơn" className="break-all">{l.order || 'Chưa có mã đơn'}<div className="text-xs text-ink-500">{fmtDate(l.date)}</div></Td>
-          <Td right label="Doanh thu đơn">{fmtVnd(l.revenue || null)}</Td>
-          <Td right label="Số tiền">{fmtVnd(l.amount)}</Td>
-          <Td right label="% trên đơn">{fmtPct(l.revenue > 0 ? l.amount / l.revenue : null, 2)}
-            {l.high && <div className="text-xs font-medium text-amber-800">Phí cao</div>}</Td>
-        </tr>)}
-      </Table></div>}
-    <p className="text-xs text-ink-500">Các dòng chưa xác định và giao dịch thiếu mã được giữ riêng. Các khoản đã rõ được gộp theo đơn.</p>
   </Drawer>
 }
 
