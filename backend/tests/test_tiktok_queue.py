@@ -2,11 +2,12 @@
 import json
 import uuid
 from contextlib import nullcontext
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, text
 
+from app.models import FactRow
 from app.models_tiktok import TikTokOrder, TikTokSyncTask, TikTokTransaction
 from app.services import tiktok_queue, tiktoday as tt
 from tests.test_tiktoday import client as mock_client, ok, own_shop
@@ -42,6 +43,7 @@ class Shop:
         self.bills = {"31": (SECOND, [paid("t1", "101")]), "32": (LATER, [paid("t3", "103")])}
         self.calls = []
         self.refuse = None
+        self.paid = {sid: {} for sid in self.bills}
 
     def handler(self, req):
         path = req.url.path
@@ -58,7 +60,8 @@ class Shop:
         if path.endswith("/statements"):
             q = req.url.params
             found = [{"id": sid, "currency": "VND", "statement_time": at(day), "payment_status": "PAID",
-                      "settlement_amount": str(sum(int(t["settlement_amount"]) for t in lines))}
+                      "settlement_amount": str(sum(int(t["settlement_amount"]) for t in lines)),
+                      **({"payment_time": at(day, 12), **self.paid[sid]} if self.paid[sid] else {})}
                      for sid, (day, lines) in self.bills.items()
                      if int(q["statement_time_ge"]) <= at(day) < int(q["statement_time_lt"])]
             return ok({"statements": found} if found else {"total_count": 0})
@@ -262,3 +265,36 @@ def test_an_order_without_money_yet_is_left_out_not_the_whole_report(client, aut
     assert quick["total"]["orders"] == 2 and quick["total"]["gmv"] == 200
     assert any(issue.startswith("1 đơn chưa có số tiền") for issue in quick["api"]["issues"])
     assert not quick["quality"]["ready"] and all(row["profit"] is None for row in quick["productAnalysis"]["trend"])
+
+
+def test_costing_reads_synced_orders_and_tries_a_new_price_on_them(client, auth, db_session, shop):
+    client.put("/api/costs/unit", headers=auth, json={"key": "MIU88", "cost": 30_000})
+    run_job(client, auth, db_session)
+    shop.calls.clear()
+    made = client.get("/api/costs/analysis", headers=auth, params=period())
+    assert made.is_success, made.text
+    rows = [r for r in made.json()["rows"] if r["channel"] == "tiktok"]
+    # The cancelled order sold nothing.
+    assert sum(r["qty"] for r in rows) == 2 and sum(r["cost"] for r in rows) == 60_000 and not made.json()["notice"]
+    tried = client.post("/api/costs/preview", headers=auth, params=period(), json={"key": "MIU88", "cost": 35_000})
+    assert tried.is_success, tried.text
+    assert [(i["channel"], i["delta"]) for i in tried.json()["impact"]] == [("tiktok", -10_000)] and shop.calls == []
+    gap = client.get("/api/costs/analysis", headers=auth, params=period(FIRST, LATER)).json()
+    assert not gap["rows"] and "chưa đồng bộ" in gap["notice"]
+
+
+def test_transfers_are_saved_and_matched_with_the_bank(client, auth, db_session, shop):
+    # Two statements paid together: one transfer, one date.
+    for bill in shop.paid.values():
+        bill.update(payment_id="P1", payment_time=at(LATER, 12))
+    got = client.post(f"{SYNC}/payouts", headers=auth, params=period(FIRST, LATER))
+    assert got.is_success, got.text
+    assert got.json() == {"statements": 2} and all("orders" not in path and "transactions" not in path for path in shop.calls)
+    with db_session() as db:
+        ws = uuid.UUID(auth["X-Workspace-Id"])
+        db.add(FactRow(workspace_id=ws, channel="global", kind="bankRows", key="b1", row_date=date.fromisoformat(LATER),
+                       payload={"fields": {"Số tiền": "160"}}))
+        db.commit()
+    result = client.get("/api/reconcile", headers=auth, params=period(FIRST, LATER)).json()
+    assert result["from_tiktok"] and result["settlement_rows"] == 2
+    assert [(m["payout"], m["amount"]) for m in result["matched"]] == [("P1", 160)] and not result["payout_unmatched"]

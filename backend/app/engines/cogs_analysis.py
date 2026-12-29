@@ -1,5 +1,6 @@
 """Product costs for Finance. Reuse channel rules and retain missing costs as unknown."""
 from collections import Counter, defaultdict
+from functools import lru_cache
 from io import BytesIO
 from zipfile import ZipFile
 import re
@@ -52,6 +53,19 @@ def tiktok_rows(facts, resolve, assumptions, start, end):
         rows.append(line("tiktok", d["date"], d["family"], d["sku"], d["lineQty"],
                          d["gmv"], d["cogs"], reason, r["source"], d["costKey"]))
     return balance(rows, total["gmvAfter"], total["cogsAfter"])
+
+
+def synced_rows(lines, resolve):
+    """Order lines of synced TikTok days: (day, product to look up, variation, units, net revenue, share not returned).
+    Priced here, so that a price change can be tried on them as on uploaded files."""
+    rows = []
+    price = lru_cache(maxsize=None)(resolve)
+    for day, product, sku, qty, net, factor in lines:
+        r = price(product, sku, qty)
+        reason = issue(r) if qty else "Thiếu số lượng bán"
+        rows.append(line("tiktok", day, r.get("family"), sku, qty, net, round((r.get("cogs") or 0) * factor), reason,
+                         r.get("source", ""), r.get("cost_key") or ""))
+    return rows
 
 
 def shopee_rows(facts, resolve, settings, start, end):

@@ -54,6 +54,7 @@ export default function CostsPage() {
         tab === 'structure' ? <Card title="Cấu trúc sản phẩm & Combo"><Structures initial={selection} onChanged={changed} /></Card> : <>
           {report.isLoading && <Spinner />}
           <ErrorBox error={report.error} onRetry={() => report.refetch()} />
+          {report.data?.notice && <Notice tone="warning">{report.data.notice}</Notice>}
           {report.data && <CogsDashboard key={from + to} data={report.data} tab={tab} open={open}
             edit={(code, structure) => open(structure ? 'structure' : 'unit', code)} />}
         </>}

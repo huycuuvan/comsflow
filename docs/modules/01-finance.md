@@ -121,7 +121,9 @@ Còn phải trả = max(0, Doanh thu − Đã trả)
 - Sao kê được tìm đến 62 ngày sau kỳ, dừng sớm khi mọi đơn trong kỳ đã có tiền.
 - Báo cáo nhanh chỉ để trống khi **còn ngày chưa đồng bộ**. Đơn chưa có số tiền đối ứng (thường là đơn vừa đặt) được bỏ ra ngoài, có cảnh báo ghi số đơn ở đầu trang, và khi đó không trình bày lợi nhuận.
 - Báo cáo nhanh đếm **đơn thuần**: không gồm đơn huỷ và đơn hoàn hết (doanh thu 0); phí sàn của chúng vẫn nằm trong số quyết toán; đơn huỷ không tính giá vốn và số áo.
-- Tổng quan, So sánh kênh, Kế hoạch & mục tiêu, Cảnh báo và Đơn hàng (phân tích theo kỳ) cũng đọc dữ liệu đồng bộ; kỳ còn ngày chưa đồng bộ thì TikTok để trống. Kết quả đã tính được giữ đến khi database có thay đổi. Màn Chi phí và Giá vốn & SKU vẫn đọc file upload.
+- Tổng quan, So sánh kênh, Kế hoạch & mục tiêu, Cảnh báo và Đơn hàng (phân tích theo kỳ) cũng đọc dữ liệu đồng bộ; kỳ còn ngày chưa đồng bộ thì TikTok để trống. Kết quả đã tính được giữ đến khi database có thay đổi. Màn Chi phí vẫn đọc file upload.
+- Giá vốn (phân tích lãi gộp và xem trước khi sửa giá) đọc đơn đã đồng bộ, không gọi TikToday; kỳ còn ngày chưa đồng bộ thì TikTok để trống và có cảnh báo.
+- Đối soát: khoản TikTok chuyển tiền lưu ở bảng `tt_payments` (mã chuyển, ngày, số tiền theo từng sao kê), ghi khi đồng bộ; kỳ đã đồng bộ từ trước thì bấm **Lấy khoản TikTok đã chuyển** (chỉ đọc danh sách sao kê). Các sao kê cùng mã chuyển được cộng lại thành một khoản. Có khoản lấy từ TikTok thì màn Đối soát không dùng file payout; sao kê ngân hàng vẫn phải tải lên. Số tiền mỗi khoản là tổng quyết toán của các sao kê, chưa đối chiếu được với sao kê ngân hàng thật.
 - Ngày đơn lưu xong của shop bật "Tính số bán" được ghi luôn vào số bán của Sản xuất, trong cùng một giao dịch database (xem `07-production.md`).
 - Ngày đã đọc không bao giờ mất dữ liệu cũ: bản mới thiếu đơn/sao kê đã nhận thì từ chối ghi.
 - Báo cáo nhanh, Đối soát sao kê, Đơn hàng (Sản phẩm, Khu vực), Hoàn/Hủy theo ngày đặt và Phân tích sao kê đọc từ database. Hoàn/Hủy theo **ngày phát sinh** vẫn đọc trực tiếp TikToday.

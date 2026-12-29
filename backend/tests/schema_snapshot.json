@@ -3071,6 +3071,23 @@
   ],
   "unique": []
  },
+ "tt_payments": {
+  "columns": {
+   "amount": "BIGINT NOT NULL",
+   "paid_day": "DATE",
+   "payment_id": "VARCHAR(64) NOT NULL",
+   "shop_id": "VARCHAR(32) NOT NULL",
+   "statement_id": "VARCHAR(32) NOT NULL",
+   "status": "VARCHAR(40) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "shop_id",
+   "statement_id"
+  ],
+  "unique": []
+ },
  "tt_pending": {
   "columns": {
    "components": "JSONB",

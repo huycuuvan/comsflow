@@ -16,7 +16,7 @@ from ..core.deps import Ctx, audit, finance_ctx
 from ..engines.common import norm, parse_num, to_iso_date
 from ..engines import finance_planning as planning_engine
 from ..engines import finance_alerts
-from ..services import finance, finance_planning, finance_settings
+from ..services import finance, finance_planning, finance_settings, tiktok_store
 from .pnl import _period
 
 router = APIRouter(tags=["cashbook"])
@@ -225,31 +225,36 @@ def reconcile(date_from: str, date_to: str, source: Literal["tiktok", "shopee"] 
             m.FactRow.workspace_id == ctx.workspace_id, m.FactRow.kind == kind,
             (m.FactRow.row_date.is_(None)) | ((m.FactRow.row_date >= a - timedelta(days=5)) & (m.FactRow.row_date <= b + timedelta(days=5))))))
 
-    payouts = [r for r in facts("payoutRows") if r.payload.get("source") == source]
+    # Transfers TikTok reports are used instead of an uploaded payout file, never added to it.
+    synced = tiktok_store.payouts(db, ctx.workspace_id, a, b) if source == "tiktok" else []
+    payouts = ([(p["id"], p["amount"], p["day"]) for p in synced] if synced else
+               [(r.key, _amount_of(r.payload.get("fields", {})), r.row_date) for r in facts("payoutRows")
+                if r.payload.get("source") == source])
     banks = facts("bankRows")
     matched, unmatched_p = [], []
     used: set[int] = set()
-    for p in payouts:
-        amt = _amount_of(p.payload.get("fields", {}))
+    for key, amt, day in payouts:
         if amt is None:
-            unmatched_p.append({"key": p.key, "reason": "Không đọc được số tiền"})
+            unmatched_p.append({"key": key, "reason": "Không đọc được số tiền"})
             continue
         hit = None
         for bk in banks:
             if bk.id in used:
                 continue
             ba = _amount_of(bk.payload.get("fields", {}))
-            if ba is not None and abs(ba - amt) < 1 and (p.row_date is None or bk.row_date is None or abs((bk.row_date - p.row_date).days) <= 3):
+            if ba is not None and abs(ba - amt) < 1 and (day is None or bk.row_date is None or abs((bk.row_date - day).days) <= 3):
                 hit = bk
                 break
         if hit:
             used.add(hit.id)
-            matched.append({"payout": p.key, "bank": hit.key, "amount": amt, "payout_date": p.row_date, "bank_date": hit.row_date})
+            matched.append({"payout": key, "bank": hit.key, "amount": amt, "payout_date": day, "bank_date": hit.row_date})
         else:
-            unmatched_p.append({"key": p.key, "amount": amt, "date": p.row_date, "reason": "Chưa thấy giao dịch ngân hàng tương ứng"})
+            unmatched_p.append({"key": key, "amount": amt, "date": day, "reason": "Chưa thấy giao dịch ngân hàng tương ứng"})
     unmatched_b = [{"key": bk.key, "amount": _amount_of(bk.payload.get("fields", {})), "date": bk.row_date} for bk in banks if bk.id not in used]
     settle = facts("settlementRows")
-    return {"source": source, "payout_rows": len(payouts), "bank_rows": len(banks), "settlement_rows": len([s for s in settle if s.payload.get("source") == source]),
+    statements = sum(p["statements"] for p in synced) or len([s for s in settle if s.payload.get("source") == source])
+    return {"source": source, "payout_rows": len(payouts), "bank_rows": len(banks), "settlement_rows": statements,
+            "from_tiktok": bool(synced),
             "matched": matched, "payout_unmatched": unmatched_p, "bank_unmatched": unmatched_b[:200],
             "note": "P&L tạm tính và P&L nhập tay không phải bằng chứng tiền đã về; chỉ payout/ngân hàng thực tế mới xác nhận."}
 

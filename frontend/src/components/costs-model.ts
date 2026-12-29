@@ -129,6 +129,7 @@ export type CogsRow = {
 }
 export type CogsReport = {
   rows: CogsRow[]; start: string; end: string; days: number; previousFrom: string | null; previousTo: string | null
+  notice?: string | null
   previous: { channel: CogsChannel; days: number; cost: number | null }[]
 }
 export type CogsSelection = { title: string; rows: CogsRow[] }

@@ -1,10 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TikTokSettlementModal } from '../../components/tiktok-settlement'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Notice, PageHeader, Spinner, Stat, Table, Td } from '../../components/ui'
 import { usePeriod } from '../../context/PeriodContext'
-import { get } from '../../lib/api'
+import { get, post } from '../../lib/api'
 import { fmtDate, fmtNum } from '../../lib/format'
 import { useKept } from '../../lib/kept'
 
@@ -13,6 +13,7 @@ interface Reconcile {
   payout_rows: number
   bank_rows: number
   settlement_rows: number
+  from_tiktok: boolean
   matched: { payout: string; bank: string; amount: number; payout_date: string | null; bank_date: string | null }[]
   payout_unmatched: { key: string; amount?: number; date?: string | null; reason: string }[]
   bank_unmatched: { key: string; amount: number | null; date: string | null }[]
@@ -27,6 +28,11 @@ export default function ReconcilePage() {
   const [tiktok, setTiktok] = useState(false)
   const shop = useQuery({ queryKey: ['tiktok-shop', 'status'], queryFn: () => get<{ ready: boolean }>('/tiktok-shop/status') })
   const noData = !!r && r.payout_rows === 0 && r.bank_rows === 0
+  const qc = useQueryClient()
+  const fetchPayouts = useMutation({
+    mutationFn: () => post<{ statements: number }>(`/pnl/tiktok/sync/payouts?date_from=${from}&date_to=${to}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['reconcile'] }),
+  })
 
   return (
     <>
@@ -45,6 +51,18 @@ export default function ReconcilePage() {
             <select value={source} onChange={(e) => setSource(e.target.value as 'tiktok' | 'shopee')}><option value="tiktok">TikTok Shop</option><option value="shopee">Shopee</option></select>
           </Field>
         </div>
+        {source === 'tiktok' && shop.data?.ready && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={() => fetchPayouts.mutate()} disabled={fetchPayouts.isPending}>
+                {fetchPayouts.isPending ? 'Đang lấy…' : 'Lấy khoản TikTok đã chuyển'}
+              </Button>
+              <p className="text-sm text-ink-600">{r?.from_tiktok ? 'Khoản rút tiền đang lấy từ TikTok Shop, không dùng file payout.' : 'Không cần tải file payout.'} Sao kê ngân hàng vẫn tải ở <Link to="/finance/imports" className="font-medium text-brand-600 underline">Nhập file</Link>.</p>
+            </div>
+            {fetchPayouts.data && <p role="status" className="text-sm text-emerald-700">Đã lấy {fmtNum(fetchPayouts.data.statements)} sao kê của kỳ này.</p>}
+            <ErrorBox error={fetchPayouts.error} />
+          </div>
+        )}
         {q.isLoading && <Spinner />}
         <ErrorBox error={q.error} onRetry={() => q.refetch()} />
         {r && noData && <Empty>Chưa có dữ liệu payout hoặc sao kê cho {fmtDate(from)} → {fmtDate(to)}. <Link to="/finance/imports" className="font-medium text-brand-600 underline">Kiểm tra nguồn dữ liệu</Link>.</Empty>}
@@ -53,7 +71,7 @@ export default function ReconcilePage() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
               <Stat label="Dòng payout" value={fmtNum(r.payout_rows)} />
               <Stat label="Dòng sao kê" value={fmtNum(r.bank_rows)} />
-              <Stat label="Giao dịch quyết toán" value={fmtNum(r.settlement_rows)} />
+              <Stat label={r.from_tiktok ? 'Sao kê TikTok' : 'Giao dịch quyết toán'} value={fmtNum(r.settlement_rows)} />
               <Stat label="Đã khớp" value={fmtNum(r.matched.length)} tone="good" />
               <Stat label="Chưa khớp" value={fmtNum(r.payout_unmatched.length + r.bank_unmatched.length)} tone={r.payout_unmatched.length + r.bank_unmatched.length ? 'bad' : 'neutral'} sub={`${fmtNum(r.payout_unmatched.length)} payout · ${fmtNum(r.bank_unmatched.length)} sao kê`} />
             </div>

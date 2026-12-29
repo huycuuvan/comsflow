@@ -11,17 +11,35 @@ from ..core.deps import audit
 from ..engines import cogs_analysis as cogs
 from ..engines.common import norm
 from ..engines.variant_cost import make_cost_map, make_resolver
-from . import finance
+from . import finance, finance_cache, finance_tiktok_sync
+
+
+def _synced(db, ws, start, end, settings, resolve):
+    """(order lines of the synced TikTok days, whether a day of the period was never synced), or None when the period is
+    read from the uploaded files. A period with a gap has no lines. Kept until data changes: a month takes seconds."""
+    def build():
+        parsed = finance_tiktok_sync.dashboard(db, ws, start, end, resolve, finance.tiktok_assumptions(settings))
+        if parsed is None:
+            return None
+        # Cancelled orders sold nothing and cost nothing.
+        # A wholly refunded order stays: its goods had a cost, and a missing price must show.
+        lines = [(d["date"], d["lookup"], d["sku"], d["lineQty"], d["gmv"], d.get("factor", 1))
+                 for d in parsed["detail"] if not d.get("cancelled")]
+        # ``issues`` of an empty result means the period could not be read at all.
+        return lines, bool(parsed["api"]["issues"]) and not parsed["detail"]
+    return finance_cache.remember(db, ("cogs-lines", ws, start, end), build)
 
 
 def _market(db, ws, start, end):
     return [[r.payload for r in finance._facts(db, ws, kind, start, end)] for kind in ("tiktokRows", "shopeeRows")]
 
 
-def _calculate(facts, settings, resolve, start, end):
+def _calculate(facts, settings, resolve, start, end, synced=None):
+    """TikTok comes wholly from the synced order lines when there are any, never added to the uploaded rows."""
     tt, sp = facts
-    return (cogs.tiktok_rows(tt, resolve, finance.tiktok_assumptions(settings), start, end)
-            + cogs.shopee_rows(sp, resolve, settings["shopee"], start, end))
+    tiktok = (cogs.tiktok_rows(tt, resolve, finance.tiktok_assumptions(settings), start, end) if synced is None
+              else cogs.synced_rows(synced[0], resolve))
+    return tiktok + cogs.shopee_rows(sp, resolve, settings["shopee"], start, end)
 
 
 def report(db, ws, start, end):
@@ -31,7 +49,8 @@ def report(db, ws, start, end):
     settings = finance.get_settings(db, ws)
 
     def period(first, last):
-        rows = _calculate(_market(db, ws, first, last), settings, resolver, first, last)
+        synced = _synced(db, ws, first, last, settings, resolver)
+        rows = _calculate(_market(db, ws, first, last), settings, resolver, first, last, synced)
         orders = db.scalars(select(m.RetailOrder).options(selectinload(m.RetailOrder.lines)).where(
             m.RetailOrder.workspace_id == ws, m.RetailOrder.status == "completed",
             m.RetailOrder.date.between(date.fromisoformat(first), date.fromisoformat(last))))
@@ -48,8 +67,12 @@ def report(db, ws, start, end):
             if subset:
                 previous.append(dict(channel=channel, days=len({r["date"] for r in subset}),
                                      cost=None if any(r["reason"] for r in subset) else sum(r["cost"] for r in subset)))
-    return dict(rows=period(start, end), previous=previous, previousFrom=previous_from, previousTo=previous_to,
-                days=days, start=start, end=end)
+    rows = period(start, end)
+    synced = _synced(db, ws, start, end, settings, resolver)
+    notice = ("Kỳ này còn ngày chưa đồng bộ TikTok Shop nên chưa tính giá vốn kênh này. Vào TikTok Shop, bấm Đồng bộ API."
+              if synced and synced[1] else None)
+    return dict(rows=rows, previous=previous, previousFrom=previous_from, previousTo=previous_to,
+                days=days, start=start, end=end, notice=notice)
 
 
 def _catalog(db, ws, lock=False):
@@ -70,10 +93,11 @@ def preview(db, ws, records, start, end, *, sheet=False):
     prices = {r["key"]: r["cost"] for r in current}
     settings = finance.get_settings(db, ws)
     facts = _market(db, ws, start, end)
+    synced = _synced(db, ws, start, end, settings, make_resolver(make_cost_map(list(prices.items())), structures))
 
     def simulation():
         resolver = make_resolver(make_cost_map(list(prices.items())), structures)
-        return _calculate(facts, settings, resolver, start, end)
+        return _calculate(facts, settings, resolver, start, end, synced)
 
     before = simulation()
     prices.update({r["key"]: r["cost"] for r in changes})
