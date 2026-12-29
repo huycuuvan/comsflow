@@ -19,7 +19,8 @@ from ..engines import production as eng
 from ..models_production import (OrderLine, Order, PlanningPolicy, Preview, ProductPhoto, ReceiptLine, Variant, VariantSnapshot)
 from ..models_production_quality import FormulaVersion
 
-PREVIEW_MINUTES: dict[str, int] = {"inbound": 15, "stock": 15, "incoming-allocation": 15, "incoming-json": 30}
+PREVIEW_MINUTES: dict[str, int] = {"inbound": 15, "stock": 15, "incoming-allocation": 15, "incoming-json": 30,
+                                   "tiktok_catalogue": 30}
 SALES_SOURCE_NOTE = ("Số bán dùng cho dự kiến sản xuất lấy từ file xuất đơn hàng theo SKU của TikTok Shop đã nhập ở trang Phân tích bán hàng, "
                      "hoặc đồng bộ từ các shop được bật “Tính số bán” (chưa tính Shopee, bán lẻ, đơn sỉ).")
 

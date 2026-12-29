@@ -1,4 +1,5 @@
-// Read the orders of the shops that count as sales and write them to the sales figures, after showing what would change.
+// The sales figures of the shops that count as sales. Days synced in Finance are written by themselves; this window can
+// also write them again, or read recent orders straight from TikTok after showing what would change.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -10,7 +11,7 @@ import { Button, ConfirmDialog, Empty, ErrorBox, Field, Modal, Notice, Spinner }
 interface Status {
   shops: { shop_id: string; name: string; synced_at: string | null }[]
   written: { shop_id: string; name: string; lines: number }[]
-  days: number; gap: boolean
+  days: number; gap: boolean; saved_days: number
 }
 interface Preview {
   id: string; since: string; until: string; shops: { name: string; orders: number; lines: number }[]
@@ -28,25 +29,37 @@ export function TikTokSyncModal({ mode, onClose, onForecast }: { mode: '2' | '7'
   const s = status.data
   const chosen = days || String(s?.days ?? 14)
   const read = useMutation({ mutationFn: () => post<Preview>('/production/sales/tiktok/sync/preview', { days: Number(chosen) }) })
+  // The orders are written either way: a failed forecast update says so instead of failing the whole step.
+  const thenForecast = async (res: Pick<Done, 'new' | 'changed' | 'same'>): Promise<Done> => {
+    if (!toForecast) return { ...res, forecast: null, forecastError: '' }
+    try {
+      return { ...res, forecast: await post<NonNullable<Done['forecast']>>('/production/sales/sync', { mode, keys: null }), forecastError: '' }
+    } catch (e) {
+      return { ...res, forecast: null, forecastError: e instanceof Error ? e.message : 'Lỗi không rõ.' }
+    }
+  }
+  const reload = () => { void qc.invalidateQueries({ queryKey: ['production'] }) }
   const write = useMutation({
-    mutationFn: async (id: string): Promise<Done> => {
-      const res = await post<Omit<Done, 'forecast' | 'forecastError'>>(`/production/sales/tiktok/sync/${id}/confirm`, {})
-      if (!toForecast) return { ...res, forecast: null, forecastError: '' }
-      try {
-        return { ...res, forecast: await post<NonNullable<Done['forecast']>>('/production/sales/sync', { mode, keys: null }), forecastError: '' }
-      } catch (e) { // the orders are written either way: say so instead of failing the whole step
-        return { ...res, forecast: null, forecastError: e instanceof Error ? e.message : 'Lỗi không rõ.' }
-      }
-    },
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['production'] }) },
+    mutationFn: async (id: string) => thenForecast(await post<Done>(`/production/sales/tiktok/sync/${id}/confirm`, {})),
+    onSuccess: reload,
+  })
+  const fromSaved = useMutation({
+    mutationFn: async () => thenForecast(await post<Done>('/production/sales/tiktok/sync/saved', {})),
+    onSuccess: reload,
   })
   const remove = useMutation({
     mutationFn: (shopId: string) => post<{ removed: number }>('/production/sales/tiktok/sync/undo', { shop_id: shopId }),
-    onSuccess: () => { setUndo(null); read.reset(); write.reset(); void qc.invalidateQueries({ queryKey: ['production'] }) },
+    onSuccess: () => { setUndo(null); read.reset(); write.reset(); fromSaved.reset(); reload() },
   })
   const seen = read.data
-  const done = write.data
+  const done = write.data ?? fromSaved.data
   const options = [...new Set([3, 7, 14, 31, s?.days ?? 14])].sort((a, b) => a - b)
+  const forecastChoice = (
+    <label className="flex items-start gap-2">
+      <input type="checkbox" className="mt-1" checked={toForecast} onChange={(e) => setToForecast(e.target.checked)} />
+      <span>Cập nhật luôn tốc độ bán ({mode === '2' ? 'TB 2 ngày' : 'TB 7 ngày làm TB chuẩn'}) vào Đề xuất gối hàng. SKU mới được thêm vào danh mục, chưa có tồn; không tự tạo lệnh.</span>
+    </label>
+  )
 
   return (
     <Modal open wide title="Đồng bộ đơn TikTok vào số bán" onClose={onClose}
@@ -64,13 +77,25 @@ export function TikTokSyncModal({ mode, onClose, onForecast }: { mode: '2' | '7'
               {s.shops.map((x) => <li key={x.shop_id}><b>{x.name}</b> · {x.synced_at ? `đồng bộ lần cuối ${fmtDateTime(x.synced_at)}` : 'chưa đồng bộ lần nào'}</li>)}
             </ul>
             {s.gap && <Notice tone="warning">Lần đồng bộ trước đã hơn 31 ngày. Khoảng ở giữa phải bù bằng file xuất đơn hàng.</Notice>}
+            <section className="space-y-2 rounded-xl border border-ink-100 p-3">
+              <p>Ngày nào đồng bộ ở <Link className="font-semibold text-brand-700 underline" to="/finance/tiktok">Tài chính → TikTok Shop</Link> thì số bán ngày đó <b>tự cập nhật</b>.</p>
+              {s.saved_days > 0 && (
+                <>
+                  {!seen && forecastChoice}
+                  <Button variant="secondary" loading={fromSaved.isPending} onClick={() => { write.reset(); read.reset(); fromSaved.mutate() }}>
+                    Ghi lại {fmtNum(s.saved_days)} ngày đã đồng bộ
+                  </Button>
+                </>
+              )}
+            </section>
+            <p className="text-xs text-ink-500">Cần số mới hơn lần đồng bộ gần nhất thì đọc thẳng từ TikTok:</p>
             <div className="flex flex-wrap items-end gap-3">
-              <Field label="Đọc đơn tạo trong"><select value={chosen} onChange={(e) => { setDays(e.target.value); read.reset(); write.reset() }}>{options.map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></Field>
-              <Button variant={seen ? 'secondary' : 'primary'} loading={read.isPending} onClick={() => { write.reset(); read.mutate() }}>Đọc đơn</Button>
+              <Field label="Đọc đơn tạo trong"><select value={chosen} onChange={(e) => { setDays(e.target.value); read.reset(); write.reset(); fromSaved.reset() }}>{options.map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></Field>
+              <Button variant={seen ? 'secondary' : 'primary'} loading={read.isPending} onClick={() => { write.reset(); fromSaved.reset(); read.mutate() }}>Đọc đơn</Button>
             </div>
           </>
         )}
-        <ErrorBox error={read.error ?? write.error} />
+        <ErrorBox error={read.error ?? write.error ?? fromSaved.error} />
 
         {seen && !done && (
           <section className="space-y-3">
@@ -84,10 +109,7 @@ export function TikTokSyncModal({ mode, onClose, onForecast }: { mode: '2' | '7'
                 <ul className="mt-1 list-disc pl-5">{seen.unknown.map((u) => <li key={u.name}>{u.name} · {fmtNum(u.qty)} sp</li>)}</ul>
               </Notice>
             )}
-            <label className="flex items-start gap-2">
-              <input type="checkbox" className="mt-1" checked={toForecast} onChange={(e) => setToForecast(e.target.checked)} />
-              <span>Cập nhật luôn tốc độ bán ({mode === '2' ? 'TB 2 ngày' : 'TB 7 ngày làm TB chuẩn'}) vào Đề xuất gối hàng. SKU mới được thêm vào danh mục, chưa có tồn; không tự tạo lệnh.</span>
-            </label>
+            {forecastChoice}
             {seen.quota_left != null && <p className="text-xs text-ink-500">Hạn mức TikToday còn lại: {seen.quota_left} lượt.</p>}
           </section>
         )}

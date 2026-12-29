@@ -2,7 +2,8 @@
 
 A job is one press of the sync button: one task per shop, day and kind. Worker threads of the app take tasks with
 ``FOR UPDATE SKIP LOCKED``; each task reads TikToday with no database transaction open, then saves its day in one.
-A restart loses nothing: finished days are saved, the rest is still queued."""
+A restart loses nothing: finished days are saved, the rest is still queued. A saved order day of a shop that counts as
+sales goes into the production sales figures in the same transaction."""
 from __future__ import annotations
 
 import logging
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 from ..core.deps import Ctx, audit
 from ..engines.common import date_range
 from ..models_tiktok import TikTokSyncJob, TikTokSyncTask
-from . import finance_tiktok_sync as sync_service, tiktok_shops, tiktok_store as store, tiktoday as tt
+from . import finance_tiktok_sync as sync_service, tiktok_sales, tiktok_shops, tiktok_store as store, tiktoday as tt
 
 log = logging.getLogger(__name__)
 
@@ -255,7 +256,11 @@ def run(sessions, task_id: int) -> None:
             task = db.get(TikTokSyncTask, task_id, with_for_update=True)
             if task is None or task.status != "running":
                 return
-            (store.save_orders if kind == store.ORDERS else store.save_bills)(db, ws, shop, day, data, at)
+            if kind == store.ORDERS:
+                store.save_orders(db, ws, shop, day, data, at)
+                tiktok_sales.write_saved_day(db, ws, shop, day, at, db.get(TikTokSyncJob, job_id).created_by)
+            else:
+                store.save_bills(db, ws, shop, day, data, at)
             task.status, task.error, task.locked_until = "done", "", None
             db.flush()
             _finish_job(db, job_id)

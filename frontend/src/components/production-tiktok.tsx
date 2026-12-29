@@ -38,7 +38,7 @@ export function TikTokModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal open wide title="TikTok Shop (xem thử)" onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Đóng</Button>}>
       <div className="space-y-3 text-sm">
-        <Notice tone="info">Chỉ để xem và đối chiếu mã. <b>Không ghi vào số bán hay danh mục</b> và không lưu thông tin người mua. Nguồn: TikToday (bên thứ ba), mỗi lần lấy tốn hạn mức của tài khoản.</Notice>
+        <Notice tone="info">Để xem và đối chiếu mã. <b>Không ghi vào số bán</b>; danh mục chỉ thêm biến thể khi bạn bấm tạo ở tab Sản phẩm. Không lưu thông tin người mua. Nguồn: TikToday (bên thứ ba), mỗi lần lấy tốn hạn mức của tài khoản.</Notice>
         <div role="tablist" className="flex gap-1">
           {([['orders', 'Đơn hàng'], ['products', 'Sản phẩm']] as const).map(([k, label]) =>
             <Button key={k} role="tab" aria-selected={tab === k} size="sm" variant={tab === k ? 'primary' : 'secondary'} onClick={() => setTab(k)}>{label}</Button>)}
