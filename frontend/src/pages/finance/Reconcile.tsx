@@ -38,7 +38,7 @@ export default function ReconcilePage() {
     <>
       <PageHeader title="Đối soát" subtitle="Ghép khoản rút tiền (payout) của sàn với sao kê ngân hàng trong kỳ đang chọn."
         actions={shop.data?.ready ? <Button variant="secondary" onClick={() => setTiktok(true)}>Xem quyết toán TikTok Shop</Button> : undefined} />
-      {tiktok && <TikTokSettlementModal onClose={() => setTiktok(false)} />}
+      {tiktok && <TikTokSettlementModal from={from} to={to} onClose={() => setTiktok(false)} />}
       <div className="space-y-6">
         <Notice tone="warning">
           <b>{r?.note ?? 'P&L tạm tính và P&L nhập tay không phải bằng chứng tiền đã về; chỉ payout/ngân hàng thực tế mới xác nhận.'}</b>

@@ -110,6 +110,12 @@ def sync_tiktok_payouts(date_from: str, date_to: str, ctx: Ctx = Depends(finance
     return finance_tiktok_sync.sync_payouts(db, ctx, *_period(date_from, date_to))
 
 
+@router.get("/tiktok/sync/statements")
+def tiktok_synced_statements(date_from: str, date_to: str, ctx: Ctx = Depends(finance_ctx),
+                             db: Session = Depends(get_db)):
+    return finance_tiktok_sync.settlement(db, ctx.workspace_id, *_period(date_from, date_to))
+
+
 @router.get("/tiktok/sync/orders")
 def tiktok_synced_orders(date_from: str, date_to: str, page: int = Query(1, ge=1, le=100_000),
                          size: int = Query(50, ge=1, le=200), q: str = Query("", max_length=40),

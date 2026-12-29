@@ -392,6 +392,16 @@ def statement_list(db: Session, ws: UUID, shop: str, first: str, last: str) -> l
              "settlement": r.settlement} for r in rows]
 
 
+def pending_totals(db: Session, ws: UUID, shop: str, first: str, last: str) -> tuple[int, int]:
+    """Estimates of the orders placed in [first, last] that no saved statement has paid: (count, amount)."""
+    P, T = TikTokPending, TikTokTransaction
+    paid = exists().where(T.workspace_id == ws, T.shop_id == shop, T.order_id == P.order_id, T.type == "ORDER")
+    count, amount = db.execute(select(func.count(), func.coalesce(func.sum(P.net), 0)).where(
+        P.workspace_id == ws, P.shop_id == shop, P.order_day >= date.fromisoformat(first),
+        P.order_day <= date.fromisoformat(last), ~paid)).one()
+    return count, int(amount)
+
+
 def statement_transactions(db: Session, ws: UUID, shop: str, statement_id: str) -> tuple[list[dict], int] | None:
     """Operating rows of a saved statement and its platform total, or None when it was never saved."""
     head = db.get(TikTokStatement, (ws, shop, statement_id))
