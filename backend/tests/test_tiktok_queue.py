@@ -298,3 +298,16 @@ def test_transfers_are_saved_and_matched_with_the_bank(client, auth, db_session,
     result = client.get("/api/reconcile", headers=auth, params=period(FIRST, LATER)).json()
     assert result["from_tiktok"] and result["settlement_rows"] == 2
     assert [(m["payout"], m["amount"]) for m in result["matched"]] == [("P1", 160)] and not result["payout_unmatched"]
+
+
+def test_the_settlement_window_reads_only_what_was_saved(client, auth, db_session, shop):
+    path = f"{SYNC}/statements"
+    empty = client.get(path, headers=auth, params=period(FIRST, LATER)).json()["shops"][0]
+    assert empty["statements"] == [] and empty["missing_days"] == empty["days"] == 4 and shop.calls == []
+    run_job(client, auth, db_session, date_to=LATER)
+    shop.calls.clear()
+    saved = client.get(path, headers=auth, params=period(FIRST, LATER)).json()["shops"][0]
+    assert [(s["id"], s["settlement"]) for s in saved["statements"]] == [("32", 80), ("31", 80)]
+    assert saved["missing_days"] == 0 and saved["pending"] == {"count": 0, "settlement": 0} and saved["synced_at"]
+    detail = client.get("/api/pnl/tiktok/costs/statements/31", headers=auth, params={"shop_id": "7", "detail": True})
+    assert detail.json()["transactions"][0]["order_id"] == "101" and shop.calls == []

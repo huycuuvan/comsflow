@@ -38,6 +38,22 @@ def report(db, ws, start, end, *, detail=False):
     return {**data, "from": days[0], "to": days[-1], "linked": all(s["linked"] for s in shops.values())}
 
 
+def settlement(db, ws, start, end):
+    """Saved statements of the period and what its orders still await, read from the database only. Days never
+    synced are counted, not fetched."""
+    days = _days(start, end)
+    first, last = days[0], days[-1]
+    shops = []
+    for shop, s in _shops(db, ws).items():
+        missing = store.missing_days(db, ws, [shop], store.BILLS, first, last)
+        read = store.oldest_read(db, ws, [shop], store.BILLS, first, last)
+        count, amount = store.pending_totals(db, ws, shop, first, last)
+        shops.append({"id": shop, "name": s["name"], "statements": store.statement_list(db, ws, shop, first, last),
+                      "pending": {"count": count, "settlement": amount}, "missing_days": len(missing),
+                      "days": len(days), "synced_at": read.isoformat() if read else None})
+    return {"shops": shops, "from": first, "to": last}
+
+
 def orders_page(db, ws, start, end, **options):
     days = _days(start, end)
     shops = _shops(db, ws)
