@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from . import (models, models_bi, models_inventory, models_marketing, models_production, models_returns,  # noqa: F401  (register tables)
                models_returns_v25, models_tiktok, models_wms)
@@ -29,12 +30,17 @@ def init_db(engine=None) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    from .core.db import get_session_factory
+    from .services import tiktok_queue
+
     init_db()
     task = asyncio.create_task(_workshop_loop())
+    stop_sync = tiktok_queue.start_workers(get_session_factory())
     try:
         yield
     finally:
         task.cancel()
+        stop_sync.set()
 
 
 async def _workshop_loop() -> None:
@@ -55,6 +61,8 @@ def create_app() -> FastAPI:
     app = FastAPI(title="COMS-FLOW ERP API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],
                        allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+    # A month of a busy shop is megabytes of repetitive JSON.
+    app.add_middleware(GZipMiddleware, minimum_size=50_000, compresslevel=5)
     for r in (auth.router, master.router, retail.router, expenses.router, imports.router, pnl.router, reports.router, cashbook.router, tiktok_shop.router,
               masterdata.router, orders.router, inventory.router, wms.router, marketing.router, returns_router.router, returns_v25_router.router,
               returns_v25_ops_router.router, returns_v25_aftercare_router.router,

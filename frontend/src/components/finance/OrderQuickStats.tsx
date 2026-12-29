@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Boxes, Clock3, Package, RefreshCw, Shirt, ShoppingBag } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { get } from '../../lib/api'
-import { fmtDate, fmtNum } from '../../lib/format'
+import { fmtDate, fmtNum, shiftIso } from '../../lib/format'
+import { SyncButton, SyncProgress } from './TikTokSyncJob'
 import { Button, Card, Empty, ErrorBox, Notice, Spinner } from '../ui'
 import OrderGeography from './OrderGeography'
 import { shirtQty, soldQty, type OrderStats } from './OrderTypes'
@@ -44,8 +45,14 @@ export default function OrderQuickStats({ from, to, area }: { from: string; to: 
     queryFn: () => get<OrderStats>('/pnl/tiktok/orders/stats', { date_from: from, date_to: to }),
     retry: false, staleTime: 60_000, refetchOnWindowFocus: false,
   })
-  if (query.isLoading) return <Spinner variant="cards" label="Đang đọc đơn hàng TikToday…" />
-  if (query.isError) return <ErrorBox error={query.error} onRetry={() => query.refetch()} />
+  // A single day is compared with the day before it, so that day is synced too.
+  const sync = <SyncButton from={from === to ? shiftIso(from, -1) : from} to={to} label="Đồng bộ đơn hàng" />
+  if (query.isLoading) return <Spinner variant="cards" label="Đang đọc đơn hàng TikTok…" />
+  if (query.isError) return <div className="space-y-3">
+    <SyncProgress />
+    <ErrorBox error={query.error} onRetry={() => query.refetch()} />
+    {sync}
+  </div>
   const data = query.data
   if (!data) return null
   const period = from === to ? fmtDate(from) : fmtDate(from) + ' – ' + fmtDate(to)
@@ -54,13 +61,17 @@ export default function OrderQuickStats({ from, to, area }: { from: string; to: 
       <div>
         <h2 className="font-semibold text-ink-900">{area ? 'Đơn theo khu vực' : 'Sức bán sản phẩm'} · {period}</h2>
         {!!data.shops.length && <p className="mt-1 flex items-center gap-1.5 text-xs text-ink-500">
-          <Clock3 size={13} />TikToday · {data.shops.length} shop · Đọc lúc {data.at}
+          <Clock3 size={13} />TikToday · {data.shops.length} shop · {data.saved ? 'Đồng bộ lúc' : 'Đọc lúc'} {data.at}
         </p>}
       </div>
-      <Button size="sm" variant="secondary" loading={query.isFetching} onClick={() => query.refetch()}>
-        <RefreshCw size={14} />Làm mới
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {!!data.shops.length && sync}
+        <Button size="sm" variant="secondary" loading={query.isFetching} onClick={() => query.refetch()}>
+          <RefreshCw size={14} />Làm mới
+        </Button>
+      </div>
     </div>
+    <SyncProgress />
     {!!data.disconnected && <Notice tone="warning">Có {data.disconnected} shop mất liên kết, chưa được tính vào thống kê.</Notice>}
     <Totals data={data} />
     {!data.shops.length ? <Card title={area ? 'Phân bổ đơn theo miền và tỉnh thành' : 'Sản phẩm bán chạy'}>

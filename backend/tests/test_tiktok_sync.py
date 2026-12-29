@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 from sqlalchemy import select
 
-from app.models import FactRow
+from app.models_tiktok import TikTokOrder, TikTokOrderItem, TikTokPending, TikTokSyncDay
 from app.services import tiktoday as tt
 from tests.test_tiktoday import client as mock_client, ok, own_shop
 
@@ -60,8 +60,11 @@ def test_repeat_overlap_late_settlement_and_privacy(client, auth, db_session, mo
         assert data["total"]["estimate"] == 81
         assert data["total"]["orders"] == 1
     with db_session() as db:
-        saved = list(db.scalars(select(FactRow)))
-        assert len(saved) == 2 and "secret-buyer" not in str([r.payload for r in saved])
+        saved = {t: db.execute(select(t.__table__)).all() for t in
+                 (TikTokOrder, TikTokOrderItem, TikTokPending, TikTokSyncDay)}
+        # Syncing twice replaces the day: one order, one estimate, and one mark for orders and one for statements.
+        assert [len(saved[t]) for t in (TikTokOrder, TikTokPending, TikTokSyncDay)] == [1, 1, 2]
+        assert "secret-buyer" not in str(saved)
     assert read(client, auth, DAY, NEXT, "get").json()["total"] is None
     state.update(orders=[], pending=[], lines=[transaction()], at=TIME + 86400)
     second = read(client, auth, NEXT, NEXT).json()["total"]

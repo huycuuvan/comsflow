@@ -10,7 +10,7 @@ Nếu dùng ChatGPT trên web thì nó không thấy code: mỗi cuộc trò chu
 Cần: Git, Node 22 trở lên, [uv](https://docs.astral.sh/uv/). Đã chạy thử trên macOS; Windows chưa thử.
 
 ```bash
-git clone https://github.com/huynd1-spai/comsflow.git
+git clone https://github.com/huycuuvan/comsflow.git
 ```
 ```bash
 cd comsflow/backend && cp .env.example .env && uv sync

@@ -114,6 +114,16 @@ Còn phải trả = max(0, Doanh thu − Đã trả)
 - Đơn bán lẻ, chi phí **không tự sinh** phiếu thu/chi; `paid_amount` chỉ là thông tin đơn.
 - Đối soát: P&L tạm tính hay nhập tay **không** là bằng chứng tiền đã về; chỉ payout/ngân hàng thực mới xác nhận. Cơ chế khớp: cùng số tiền, lệch ≤ 3 ngày.
 
+### 3.11 Đồng bộ TikTok Shop (TikToday)
+- Nút đồng bộ tạo một **việc chạy nền**: mỗi phần là một shop, một ngày, một loại (đơn theo ngày đặt, hoặc sao kê theo ngày phát hành). Xong phần nào **lưu phần đó**; đóng trang vẫn chạy, máy chủ khởi động lại thì chạy tiếp.
+- Hàng đợi nằm trong Postgres (`FOR UPDATE SKIP LOCKED`), 4 luồng trong app, tổng ≤ 6 lần gọi/giây (TikToday cho 10). Lỗi thì thử lại tối đa 5 lần; lỗi key/gói (401, 403) dừng ngay cả việc.
+- **Đồng bộ kỳ này** chỉ lấy ngày còn thiếu, ngày mới kết thúc chưa đủ lâu (đơn 15 ngày, sao kê 2 ngày) hoặc còn đơn chờ quyết toán. **Tải lại toàn bộ kỳ** đọc lại hết.
+- Sao kê được tìm đến 62 ngày sau kỳ, dừng sớm khi mọi đơn trong kỳ đã có tiền.
+- Ngày đã đọc không bao giờ mất dữ liệu cũ: bản mới thiếu đơn/sao kê đã nhận thì từ chối ghi.
+- Báo cáo nhanh, Đối soát sao kê, Đơn hàng (Sản phẩm, Khu vực), Hoàn/Hủy theo ngày đặt và Phân tích sao kê đọc từ database. Hoàn/Hủy theo **ngày phát sinh** vẫn đọc trực tiếp TikToday.
+- Không lưu tên, số điện thoại, địa chỉ người mua: chỉ tỉnh/thành và mã người mua đã băm (đổi `JWT_SECRET` thì mã băm cũ không khớp mã mới).
+- TikTok chỉ ghi đơn vị tiền trên sao kê và khoản chờ quyết toán, không ghi trên từng giao dịch của sao kê; tìm không ra kết quả thì TikToday bỏ luôn danh sách.
+
 ## 4. Dữ liệu chính
 | Bảng | Vai trò |
 |---|---|
@@ -123,6 +133,10 @@ Còn phải trả = max(0, Doanh thu − Đã trả)
 | `retail_orders`, `retail_order_lines` | Đơn bán lẻ (giá vốn đóng băng theo dòng, `version` CAS) |
 | `expenses` | Định phí/biến phí, trạng thái nháp/duyệt |
 | `manual_pnl_days` | Ngày TikTok nhập tay |
+| `tt_orders`, `tt_order_items` | Đơn TikTok và dòng sản phẩm đã đồng bộ |
+| `tt_statements`, `tt_transactions`, `tt_pending` | Sao kê, giao dịch đã quyết toán, khoản chờ quyết toán |
+| `tt_sync_days` | Ngày nào đã đọc, lúc nào (kể cả ngày không có đơn) |
+| `tt_sync_jobs`, `tt_sync_tasks` | Việc đồng bộ và hàng đợi |
 | `snapshots` | Báo cáo đã lưu (trigger chặn sửa/xóa khi `closed`) |
 | `cash_entries`, `budgets`, `goal_plans` | Sổ thu chi, ngân sách, mục tiêu |
 | `settings`, `audit_logs` | Tham số theo workspace; nhật ký thao tác |
@@ -131,6 +145,7 @@ Còn phải trả = max(0, Doanh thu − Đã trả)
 | Nhóm | Endpoint |
 |---|---|
 | P&L | `GET /api/pnl/overview`, `/pnl/tiktok`, `/pnl/shopee`, `/pnl/retail`; `GET/PUT/DELETE /pnl/manual-days` |
+| Đồng bộ TikTok | `GET /pnl/tiktok/sync`, `/pnl/tiktok/sync/orders` (phân trang); `GET/POST /pnl/tiktok/sync/job`, `POST …/job/cancel`, `…/job/resume`; `POST /pnl/tiktok/sync` (đồng bộ ngay, tối đa 31 ngày) |
 | Bán lẻ | `GET/POST /retail/orders`, `GET/PUT/DELETE /retail/orders/{id}`, `POST /retail/orders/{id}/cancel`, `GET /retail/summary`, `POST /retail/resolve-cost` (Owner/Admin/Manager) |
 | Giá vốn | `GET/PUT/DELETE /costs/unit`, `GET/PUT/DELETE /costs/structures`, `POST /costs/validate`, `POST /costs/resolve` |
 | Chi phí | `GET/POST /expenses`, `PUT/DELETE /expenses/{id}` |

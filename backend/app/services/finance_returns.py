@@ -10,7 +10,8 @@ from ..core.deps import Ctx
 from ..engines import returns_v25 as rules, tiktok_returns as engine
 from ..models_returns import ReturnCase, ReturnItem
 from ..models_returns_v25 import ReturnCaseExtras
-from . import finance_orders, returns, returns_v25_access, returns_v25_report, tiktok_shops, tiktoday
+from . import (finance_orders, returns, returns_v25_access, returns_v25_report, tiktok_shops, tiktok_store as store,
+               tiktoday)
 
 
 def _details(db, ctx, records, today):
@@ -95,11 +96,20 @@ def report(db: Session, ctx: Ctx, date_from: str, date_to: str, basis: str):
         records = [r for r in records if not r["ordered_at"] or date_from <= rules.day_of(r["ordered_at"]) <= date_to]
     wanted = {r["order_number"] for r in records}
     mapping = tiktok_shops.product_codes(db, ws)
+    # Cancellations are asked by the day they happened, whatever day the order was placed, so they are read live.
+    saved = basis == "placed" and store.has_data(db, ws)
     shops = []
     for s in tiktok_shops.active(db, ws):
         sid = s["shop_id"]
         result = {"id": sid, "name": s["name"], "ok": False, "totals": {}, "index": {}, "missing": 0}
-        if s["linked"]:
+        if s["linked"] and saved:
+            if store.missing_days(db, ws, [sid], store.ORDERS, date_from, date_to):
+                result["issue"] = "Kỳ này chưa đồng bộ đủ. Bấm Đồng bộ đơn hàng rồi tải lại."
+            else:
+                orders = store.api_orders(db, ws, sid, date_from, date_to)
+                result.update(engine.order_data(orders, mapping, wanted, date_from, date_to, basis, personal=personal))
+                result["ok"] = True
+        elif s["linked"]:
             try:
                 with tiktoday.connect() as client:
                     orders = (finance_orders._shop_orders(client, sid, start, until, None) if basis == "placed"

@@ -1,11 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { RefreshCw } from 'lucide-react'
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link } from 'react-router-dom'
-import { get, post } from '../../lib/api'
+import { get } from '../../lib/api'
 import { fmtDate, fmtNum, fmtVnd } from '../../lib/format'
-import { Button, Card, Drawer, Empty, ErrorBox, Notice, SearchInput, Segmented, Spinner, Stat, Table, Td, toast } from '../ui'
+import { Card, Drawer, Empty, ErrorBox, Notice, Pagination, SearchInput, Segmented, Spinner, Stat, Table, Td } from '../ui'
+import { SyncButton } from './TikTokSyncJob'
 
 type Totals = {
   orders: number; cancelled: number; excluded: number; unmatched: number; settledOrders: number
@@ -25,51 +25,27 @@ const stamp = (v: string) => new Date(v).toLocaleString('vi-VN', { timeZone: 'As
 const compact = new Intl.NumberFormat('vi-VN', { notation: 'compact', maximumFractionDigits: 1 })
 const numberHead = (label: string) => ({ label, right: true })
 
-export default function TikTokSync({ from, to, compactButton = false }: { from: string; to: string; compactButton?: boolean }) {
-  const cache = useQueryClient()
-  const queryKey = ['tiktok', 'sync', from, to]
+export default function TikTokSync({ from, to }: { from: string; to: string }) {
   const params = { date_from: from, date_to: to }
-  const query = useQuery({ enabled: !compactButton, queryKey, queryFn: () => get<Snapshot>(endpoint, params) })
-  const refresh = useMutation({
-    mutationFn: () => post<Snapshot>(endpoint, undefined, params),
-    onError: error => { if (compactButton) toast.error(error.message) },
-    onSuccess: async snapshot => {
-      await cache.cancelQueries({ queryKey })
-      cache.setQueryData(queryKey, snapshot)
-      await cache.invalidateQueries({ queryKey: ['tiktok', 'sync'], refetchType: 'none' })
-      await cache.invalidateQueries({ queryKey: ['tiktok', 'report'] })
-      const t = snapshot.total
-      if (t) toast.success('Đã đồng bộ ' + fmtNum(t.orders) + ' đơn đặt · ' +
-        fmtNum(t.settledOrders + t.pendingOrders) + ' đơn có giao dịch · ' + fmtNum(t.cancelled) + ' đơn hủy' +
-        (t.unmatched ? ' · ' + fmtNum(t.unmatched) + ' đơn chưa ghép' : ''))
-    },
-  })
-  if (compactButton) return (
-    <Button size="sm" variant="secondary" loading={refresh.isPending} onClick={() => refresh.mutate()}>
-      <RefreshCw size={14} />Đồng bộ API
-    </Button>
-  )
+  const query = useQuery({ queryKey: ['tiktok', 'sync', from, to], queryFn: () => get<Snapshot>(endpoint, params) })
   const d = query.data
   if (!d) return query.isLoading ? <Spinner /> : <ErrorBox error={query.error} onRetry={() => query.refetch()} />
-  const long = Date.parse(d.to) - Date.parse(d.from) > 30 * 86400000
   const ready = d.shops.length > 0 && d.linked
   return (
     <div className="space-y-4">
       <Card title="Đồng bộ TikToday" description={fmtDate(d.from) + ' → ' + fmtDate(d.to) + ' · Giờ Việt Nam · ' + d.shops.length + ' shop'}
-        actions={<Button loading={refresh.isPending} disabled={!ready || long} onClick={() => refresh.mutate()}>
-          <RefreshCw size={16} />Đồng bộ kỳ này
-        </Button>}>
+        actions={ready && <div className="flex flex-wrap items-center gap-2">
+          <SyncButton from={from} to={to} size="md" label="Đồng bộ kỳ này" />
+          <SyncButton from={from} to={to} size="md" refresh />
+        </div>}>
         <div className="space-y-2 text-sm text-ink-700" aria-live="polite">
           {!ready && <Notice tone="warning">Cần liên kết đủ các shop đang bật. <Link className="underline" to="/finance/imports">Kiểm tra kết nối</Link></Notice>}
-          {long && <Notice>Chọn tối đa 31 ngày mỗi lần đồng bộ. Có thể xem nhiều kỳ đã lưu cùng lúc.</Notice>}
-          {refresh.isPending && <p>Đang kiểm tra đơn hàng và đối chiếu từng sao kê. Số bên dưới vẫn là bản đã lưu.</p>}
-          <ErrorBox error={refresh.error || query.error} onRetry={() => query.refetch()} />
-          {refresh.isError && <p>Chưa xác nhận đồng bộ thành công. Tải lại để kiểm tra bản lưu gần nhất.</p>}
+          <ErrorBox error={query.error} onRetry={() => query.refetch()} />
           {d.oldest && d.latest && <p>Bản lưu từ {stamp(d.oldest)}{d.latest !== d.oldest && ' đến ' + stamp(d.latest)} · {d.shops.map(s => s.name).join(', ')}</p>}
           {!!d.missing.length && <Notice tone="warning">Thiếu {fmtNum(d.missing.length)} lượt đồng bộ theo shop và ngày. Chưa cộng tổng cả kỳ.
             <div className="mt-1">{d.missing.slice(0, 3).map(m => (d.shops.find(s => s.id === m.shop)?.name || m.shop) + ' · ' + fmtDate(m.day)).join(' / ')}{d.missing.length > 3 && '…'}</div>
           </Notice>}
-          <p className="text-xs">Đồng bộ theo ngày đã chọn, có thể đọc thêm sao kê đến hôm nay để tìm quyết toán muộn. Chỉ dùng nguồn TikToday, tách khỏi bản tạm tính cũ. Chưa trừ đầy đủ ADS, giá vốn và chi phí nội bộ để tính lãi.</p>
+          <p className="text-xs">Đồng bộ kỳ này chỉ lấy ngày còn thiếu hoặc còn đơn chờ quyết toán, kèm sao kê phát hành sau kỳ. Chỉ dùng nguồn TikToday, tách khỏi bản tạm tính cũ. Chưa trừ đầy đủ ADS, giá vốn và chi phí nội bộ để tính lãi.</p>
         </div>
       </Card>
       {d.total && <Breakdown data={d} total={d.total} />}
@@ -166,30 +142,47 @@ const statuses: Record<string, string> = {
   IN_TRANSIT: 'Đang giao', AWAITING_SHIPMENT: 'Chờ gửi', PARTIALLY_SHIPPING: 'Gửi một phần', AWAITING_COLLECTION: 'Chờ lấy hàng',
 }
 
+type OrderPage = { total: number; page: number; size: number; rows: Detail[]; shops: { id: string; name: string }[] }
+
 function OrderList({ day, onClose }: { day: string; onClose: () => void }) {
   const [search, setSearch] = useState('')
+  const [state, setState] = useState<'' | Detail['state']>('')
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
   const query = useQuery({
-    queryKey: ['tiktok', 'sync', day, 'details'],
-    queryFn: () => get<Snapshot & { details: Detail[] }>(endpoint, { date_from: day, date_to: day, detail: true }),
+    queryKey: ['tiktok', 'sync', day, 'orders', page, size, search.trim(), state],
+    queryFn: () => get<OrderPage>(endpoint + '/orders', { date_from: day, date_to: day, page, size, q: search.trim(), state }),
+    placeholderData: keepPreviousData,
   })
-  const list = query.data?.details.filter(r => [r.id, ...r.bills].some(s => s.includes(search.trim()))) ?? []
+  const data = query.data
   return (
     <Drawer wide open title={'Đơn đặt ngày ' + fmtDate(day)} onClose={onClose} subtitle="Các khoản ước tính còn có thể thay đổi. Dấu — là chưa có số liệu.">
-      <SearchInput value={search} onChange={setSearch} label="Tra mã đơn hoặc sao kê" placeholder="Nhập mã đơn hoặc mã sao kê" />
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchInput className="min-w-0 flex-1" value={search} onChange={(v) => { setSearch(v); setPage(1) }}
+          label="Tra mã đơn hoặc sao kê" placeholder="Nhập mã đơn hoặc mã sao kê" />
+        <select className="!w-auto" aria-label="Lọc theo đối chiếu" value={state}
+          onChange={(e) => { setState(e.target.value as '' | Detail['state']); setPage(1) }}>
+          <option value="">Tất cả</option>
+          {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
       <ErrorBox error={query.error} onRetry={() => query.refetch()} />
-      {query.isLoading ? <Spinner /> : query.data && (list.length === 0 ? <Empty>Không có đơn phù hợp.</Empty> :
-        <div className="prd mt-4"><Table key={search} stack paginate unit="đơn" pageParam="syncOrder" head={[
+      {query.isLoading ? <Spinner /> : data && (data.total === 0 ? <Empty>Không có đơn phù hợp.</Empty> :
+        <div className="prd mt-4"><Table stack head={[
           { label: 'Shop · Đơn hàng' }, { label: 'Đối chiếu' }, numberHead('Doanh thu'), numberHead('Quyết toán'),
         ]}>
-          {list.map(r => <tr key={r.shop + ':' + r.id}>
-            <Td label="Đơn hàng"><b>{r.id}</b><div className="text-xs">{query.data.shops.find(s => s.id === r.shop)?.name} · {statuses[r.status] ?? r.status}</div></Td>
+          {data.rows.map(r => <tr key={r.shop + ':' + r.id}>
+            <Td label="Đơn hàng"><b>{r.id}</b><div className="text-xs">{data.shops.find(s => s.id === r.shop)?.name} · {statuses[r.status] ?? r.status}</div></Td>
             <Td label="Đối chiếu"><span className={r.state === 'settled' ? 'text-teal-700' : 'text-amber-800'}>{labels[r.state]}</span>
               {r.bills.map(s => <div key={s} className="text-xs">{s}</div>)}
             </Td>
             <Td right label="Doanh thu">{fmtVnd(r.revenue)}</Td>
             <Td right label="Quyết toán">{fmtVnd(r.net)}</Td>
           </tr>)}
-        </Table></div>)}
+        </Table>
+          <Pagination page={data.page} pageSize={data.size} total={data.total} onPage={setPage} unit="đơn"
+            onPageSize={(n) => { setSize(n); setPage(1) }} busy={query.isFetching} />
+        </div>)}
     </Drawer>
   )
 }
