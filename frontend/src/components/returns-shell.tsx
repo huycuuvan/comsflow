@@ -34,7 +34,7 @@ export default function ReturnsShell() {
   useTabApp() // keeps the "one module per tab" bookkeeping of the main shell
   const waiting = useQuery({ queryKey: ['returns', 'v25-overview'], queryFn: () => get<{ waiting_receipt: number }>('/returns/v25/overview'), retry: false, refetchInterval: 60_000 })
   const here = NAV.find((n) => (n.end ? pathname === n.to : pathname === n.to || pathname.startsWith(`${n.to}/`)))
-  useEffect(() => { document.title = [here?.label, 'Hàng hoàn', 'COMS-FLOW'].filter(Boolean).join(' · ') }, [here?.label])
+  useEffect(() => { document.title = [here?.label, 'Hàng hoàn', 'ComsNex'].filter(Boolean).join(' · ') }, [here?.label])
   useEffect(() => { main.current?.scrollTo({ top: 0 }); setMenu(false) }, [pathname])
   useEffect(() => {
     if (!menu) return
@@ -54,7 +54,7 @@ export default function ReturnsShell() {
   const sidebar = (
     <aside className="flex h-full w-60 shrink-0 flex-col border-r border-[#e2e8f0] bg-white px-3 pb-4 pt-6" aria-label="Điều hướng Hàng hoàn">
       <Link to="/returns" className="mb-8 flex items-center gap-2.5 px-0.5" aria-label="COMS FLOW, về tổng quan">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-[#ea580c] text-white"><PackageOpen className="h-5 w-5" aria-hidden /></span>
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-[#0a7a65] text-white"><PackageOpen className="h-5 w-5" aria-hidden /></span>
         <span className="min-w-0 leading-tight"><b className="block text-[17px] font-bold tracking-[-0.05em] text-[#0f172a]">COMS FLOW.</b><small className="block text-[8px] font-semibold uppercase tracking-[0.18em] text-[#64748b]">Return operations</small></span>
       </Link>
       <nav aria-label="Điều hướng chính" className="scroll-thin min-h-0 flex-1 overflow-y-auto">
@@ -67,8 +67,8 @@ export default function ReturnsShell() {
               const count = n.to === '/returns/receiving' ? waiting.data?.waiting_receipt : undefined
               return (
                 <Link key={n.to} to={n.to} aria-current={on ? 'page' : undefined}
-                  className={clsx('my-0.5 flex min-h-[44px] items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13px] font-medium leading-snug transition', on ? 'bg-[#fff1e8] text-[#9a3412]' : 'text-[#334155] hover:bg-[#f1f5f9]')}>
-                  <I className={clsx('h-[18px] w-[18px] shrink-0', on ? 'text-[#ea580c]' : 'text-[#64748b]')} strokeWidth={1.75} aria-hidden />
+                  className={clsx('my-0.5 flex min-h-[44px] items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-[13px] font-medium leading-snug transition', on ? 'bg-[#e6f7f1] text-[#0a4a42]' : 'text-[#334155] hover:bg-[#f1f5f9]')}>
+                  <I className={clsx('h-[18px] w-[18px] shrink-0', on ? 'text-[#0a7a65]' : 'text-[#64748b]')} strokeWidth={1.75} aria-hidden />
                   <span className="min-w-0 flex-1">{n.label}</span>
                   {!!count && <span className="num rounded-md border border-[#e2e8f0] bg-white px-1.5 text-[11px] font-semibold text-[#475569]">{fmtNum(count)}</span>}
                 </Link>
@@ -84,7 +84,7 @@ export default function ReturnsShell() {
           <span className="min-w-0 text-[11px] leading-snug"><b className="block text-[#0f172a]">{online ? 'ERP đã kết nối' : 'Mất kết nối'}</b><span className="text-[#64748b]">Dữ liệu dùng chung cho đội kho</span></span>
         </div>
         <div className="flex items-center gap-2.5 border-t border-[#e2e8f0] pt-4">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ffedd5] text-sm font-bold text-[#9a3412]" aria-hidden>{initialOf(me)}</span>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#ccefe3] text-sm font-bold text-[#0a4a42]" aria-hidden>{initialOf(me)}</span>
           <span className="min-w-0 flex-1 text-[12px] leading-tight"><b className="block truncate text-[#0f172a]">{name}</b><span className="block truncate text-[#64748b]">{workspace ? `${ROLE_LABEL[workspace.role] ?? workspace.role} · ${workspace.name}` : ''}</span></span>
           <button type="button" onClick={logout} aria-label="Đăng xuất" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[#64748b] hover:bg-[#f1f5f9]"><LogOut className="h-4 w-4" aria-hidden /></button>
         </div>

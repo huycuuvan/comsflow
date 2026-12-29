@@ -39,7 +39,7 @@ export default function ShopeeOrders({ data, select }: DashboardProps) {
           ['Đã hủy', pct(t.canceledOrders, orders.length), 'trên tổng đơn'],
           ['Có hàng hoàn', pct(t.returnedOrders, active.length), 'trên đơn không hủy'],
           ['Cần đối chiếu', fmtNum(t.review), 'chưa rõ lượng hoàn'],
-        ].map(([name, value, note]) => <a key={name} href="#sp-orders" onClick={() => setFilter(name)} className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-ink-50 p-3 hover:bg-orange-50">
+        ].map(([name, value, note]) => <a key={name} href="#sp-orders" onClick={() => setFilter(name)} className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-ink-50 p-3 hover:bg-brand-50">
           <div><b className="text-sm">{name} · {subsets[name].length} đơn</b><p className="text-xs text-ink-500">{note}</p></div>
           <strong className="text-lg text-orange-700">{value}</strong></a>)}
         <p className="mt-4 text-sm">Đã trừ theo hàng hoàn <b>{fmtVnd(t.returnedRevenue)}</b></p>

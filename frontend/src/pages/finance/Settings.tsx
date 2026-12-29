@@ -130,7 +130,7 @@ function Members() {
     <Card title="Thành viên">
       <div className="space-y-4">
         <Notice tone="info">
-          Chỉ <strong>Owner</strong> và <strong>Admin</strong> được dùng module Tài chính (mọi dữ liệu và thiết lập trong trang này). Manager, Accountant và Viewer có thể là thành viên của workspace nhưng không xem được tài chính. Người được thêm phải có sẵn tài khoản ComsFlow; nếu chưa, hãy nhờ họ đăng ký trước.
+          Chỉ <strong>Owner</strong> và <strong>Admin</strong> được dùng module Tài chính (mọi dữ liệu và thiết lập trong trang này). Manager, Accountant và Viewer có thể là thành viên của workspace nhưng không xem được tài chính. Người được thêm phải có sẵn tài khoản ComsNex; nếu chưa, hãy nhờ họ đăng ký trước.
         </Notice>
         {workspace && <p className="text-sm text-ink-700">Workspace hiện tại: <strong>{workspace.name}</strong> (vai trò của bạn: {workspace.role}).</p>}
         {!canManage && workspace && <Notice tone="warning">Chỉ Owner/Admin mới thêm hoặc đổi vai trò thành viên.</Notice>}

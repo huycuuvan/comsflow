@@ -1,6 +1,6 @@
 import { BarChart3, Boxes, Eye, EyeOff, Factory, RotateCw } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import wordmark from '../assets/comsflow-wordmark.png'
+import wordmark from '../assets/comsnex-wordmark.png'
 import { useAuth } from '../context/AuthContext'
 import { ApiError } from '../lib/api'
 import { Button, ErrorBox, Field } from '../components/ui'
@@ -18,7 +18,7 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [reveal, setReveal] = useState(false)
   const [name, setName] = useState('')
-  const [ws, setWs] = useState('ComsFlow')
+  const [ws, setWs] = useState('ComsNex')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   /** Network or server trouble is worth retrying as is; a wrong password is not. */
@@ -44,7 +44,7 @@ export default function Login() {
     <div className="grid min-h-full bg-ink-50 lg:grid-cols-2">
       <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-ink-100 bg-brand-50 p-10 lg:flex xl:p-16">
         <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand-100" aria-hidden />
-        <img src={wordmark} alt="COMS-FLOW" className="relative h-auto w-56" />
+        <img src={wordmark} alt="ComsNex" className="relative h-auto w-56" />
         <div className="relative max-w-lg">
           <h2 className="text-3xl font-bold leading-tight tracking-tight text-ink-900 xl:text-4xl">Một nơi cho vận hành, bán hàng và tài chính.</h2>
           <p className="mt-3 text-[15px] text-ink-700">Các phân hệ dùng chung danh mục sản phẩm và một nguồn dữ liệu.</p>
@@ -57,12 +57,12 @@ export default function Login() {
             ))}
           </ul>
         </div>
-        <p className="relative text-[13px] text-ink-700">COMS-FLOW ERP · Giờ làm việc theo múi giờ Việt Nam</p>
+        <p className="relative text-[13px] text-ink-700">ComsNex ERP · Giờ làm việc theo múi giờ Việt Nam</p>
       </aside>
 
       <main className="flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-md">
-          <img src={wordmark} alt="COMS-FLOW" className="mb-6 h-14 w-auto lg:hidden" />
+          <img src={wordmark} alt="ComsNex" className="mb-6 h-14 w-auto lg:hidden" />
           <form onSubmit={submit} className="space-y-4 rounded-xl border border-ink-100 bg-white p-6 shadow-md sm:p-8">
             <div className="mb-2">
               <h1 className="text-[26px] font-bold leading-9 tracking-tight text-ink-900">{signingIn ? 'Đăng nhập' : 'Tạo tài khoản'}</h1>

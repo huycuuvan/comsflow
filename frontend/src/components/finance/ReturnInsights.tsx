@@ -80,7 +80,7 @@ export default function ReturnInsights({ data, rows, open }: View) {
       : 'Chọn ngày đặt đơn và đối chiếu đủ nguồn để xem tỷ lệ.'} padded={false}>
       <div className="flex flex-wrap items-center gap-2 p-4">
         {Object.entries(dimensions).map(([key, label]) => <button key={key} onClick={() => { setDim(key as keyof typeof dimensions); setSearch('') }}
-          aria-pressed={key === dim} className="rounded-lg px-2 py-2 text-xs font-semibold hover:bg-ink-50 aria-pressed:bg-orange-50 aria-pressed:text-orange-800">{label}</button>)}
+          aria-pressed={key === dim} className="rounded-lg px-2 py-2 text-xs font-semibold hover:bg-ink-50 aria-pressed:bg-brand-50 aria-pressed:text-orange-800">{label}</button>)}
         <input type="search" aria-label="Tìm trong xếp hạng" placeholder="Tìm trong bảng…" value={search}
           className="min-w-0 sm:ml-auto sm:!w-48" onChange={e => setSearch(e.target.value)} />
         <select aria-label="Sắp xếp xếp hạng" value={sort} className="!w-36" onChange={e => setSort(e.target.value)}>

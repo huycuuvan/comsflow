@@ -99,7 +99,7 @@ export async function downloadTicketsCsv(query: Record<string, string | number |
     try { const j = (await res.json()) as { detail?: unknown }; const d = j.detail; message = typeof d === 'string' ? d : (d as { message?: string })?.message ?? message } catch { /* not json */ }
     throw new Error(message)
   }
-  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'COMSFLOW-Hau-mai.csv'
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'ComsNex-Hau-mai.csv'
   const href = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')
   a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove()

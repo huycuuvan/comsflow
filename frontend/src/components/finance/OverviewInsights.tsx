@@ -24,7 +24,7 @@ export default function OverviewInsights({ channels, unmatched, data }: {
   return <div id="finance-checks" className="scroll-mt-20">
     <Card title={`Cần kiểm tra (${items.length})`} actions={<Link to="/finance/alerts" className="text-sm font-semibold text-brand-700">Tất cả cảnh báo →</Link>}>
       {!items.length && <p className="flex items-center gap-2 text-emerald-700"><CircleCheck size={16} />Chưa có vấn đề về nguồn dữ liệu hoặc khoản lỗ cần kiểm tra.</p>}
-      {items.map(({ name, text, to }, i) => <Link key={i} to={to} className="flex items-center gap-3 rounded-lg p-2 text-sm hover:bg-orange-50">
+      {items.map(({ name, text, to }, i) => <Link key={i} to={to} className="flex items-center gap-3 rounded-lg p-2 text-sm hover:bg-brand-50">
         <TriangleAlert size={16} className="shrink-0 text-amber-600" />
         <span className="min-w-0 wrap-anywhere"><b>{name}</b> · {text}</span>
         <ArrowUpRight size={16} className="ml-auto shrink-0 text-brand-700" />

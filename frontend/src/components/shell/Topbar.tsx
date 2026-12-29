@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { moduleById, navItemOf } from '../../lib/apps'
 import { SETTINGS_PATH, useTabApp } from '../../lib/tab'
-import mark from '../../assets/comsflow-mark.png'
+import mark from '../../assets/comsnex-mark.png'
 import { AccountMenu } from './AccountMenu'
 import { CommandSearch } from './CommandSearch'
 import { Notifications } from './Notifications'
@@ -18,7 +18,7 @@ export function Topbar({ menuButton }: { menuButton: ReactNode }) {
   return (
     <header className="flex h-16 shrink-0 items-center gap-3 border-b border-ink-100 bg-white px-3 md:px-6 2xl:px-8">
       {menuButton}
-      <img src={mark} alt="COMS-FLOW" className="h-8 w-8 object-contain sm:hidden" />
+      <img src={mark} alt="ComsNex" className="h-8 w-8 object-contain sm:hidden" />
       <nav aria-label="Vị trí hiện tại" className="min-w-0 flex-1 max-sm:invisible">
         <ol className="flex min-w-0 items-center gap-2 text-sm">
           <li className="hidden min-w-0 truncate text-ink-500 md:block">{pageModule ? <Link to={pageModule.to} className="hover:text-ink-900">{root}</Link> : root}</li>

@@ -43,7 +43,7 @@ export default function AppShell() {
   // Each module lives in its own tab, so the tab title has to say which one it is.
   useEffect(() => {
     const parts = pageModule ? [current?.label, pageModule.short] : loc.pathname === SETTINGS_PATH ? ['Cài đặt'] : []
-    document.title = [...parts, 'COMS-FLOW'].filter(Boolean).join(' · ')
+    document.title = [...parts, 'ComsNex'].filter(Boolean).join(' · ')
   }, [pageModule, current?.label, loc.pathname])
   useEffect(() => { main.current?.scrollTo({ top: 0 }); setMenu(false) }, [loc.pathname])
 
