@@ -6,6 +6,15 @@ from . import tiktok_product
 from .production_sales import UNKNOWN_CODE, order_code
 
 
+REVIEW_ISSUE = "Có khoản chờ đối chiếu. Xem chi tiết tại Đối soát sao kê."
+ADJUSTMENT_ISSUE = "Có điều chỉnh chưa ghép được với đơn trong kỳ. Xem riêng theo ngày sao kê."
+REFUND_ISSUE = "Đơn có hoàn tiền cần đối chiếu phần giá vốn thu hồi."
+
+
+def unmatched_issue(count):
+    return f"{count} đơn chưa có số tiền đối ứng nên chưa được tính vào báo cáo. Xem ở Đối soát sao kê."
+
+
 def _line_costs(items, revenue, resolver, mapping):
     if not items:
         return None
@@ -53,9 +62,9 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
     # An order TikTok has given no amount for yet (usually placed minutes ago) is left out and said so; the rest of
     # the period is still shown. The warning keeps the report from counting as final, so no profit is presented.
     if count := summary["total"]["unmatched"]:
-        issues.append(f"{count} đơn chưa có số tiền đối ứng nên chưa được tính vào báo cáo. Xem ở Đối soát sao kê.")
+        issues.append(unmatched_issue(count))
     if summary["total"]["review"]:
-        issues.append("Có khoản chờ đối chiếu. Xem chi tiết tại Đối soát sao kê.")
+        issues.append(REVIEW_ISSUE)
 
     days = {row["day"]: {"date": row["day"], "gmv": 0, "settle": 0, "cogs": 0, "orderCount": 0,
                          "taxFeeBase": 0, "shirts": 0} for row in summary["daily"]}
@@ -75,7 +84,7 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
                     if key in lines and tx.get("label") and tx["type"] != "OTHER_ADJUSTMENT":
                         adjustments[key].append(tx)
                     elif day in days:
-                        issues.append("Có điều chỉnh chưa ghép được với đơn trong kỳ. Xem riêng theo ngày sao kê.")
+                        issues.append(ADJUSTMENT_ISSUE)
 
     meta["cancelled"] = summary["total"]["cancelled"]
     for order in summary["details"]:
@@ -137,7 +146,7 @@ def parse(summary, sales, receipts, resolver, assumptions, mapping, linked):
                             **({} if factor == 1 else {"factor": factor}), **({} if sold else {"sold": False}),
                             **({"cancelled": True} if cancelled else {})})
         if not cancelled and (raw <= 0 or any(t["revenue"] < 0 for t in txs)):
-            issues.append("Đơn có hoàn tiền cần đối chiếu phần giá vốn thu hồi.")
+            issues.append(REFUND_ISSUE)
     meta["issues"] = list(dict.fromkeys(issues))
     result["dates"] = list(days.values())
     return result

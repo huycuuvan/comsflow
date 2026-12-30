@@ -2,6 +2,7 @@
 
 The same grouping as ``feeSections`` of the screen (ProfitBridge.ts), which still serves single statements. Lines are
 collected per order day, so a period is the days added up: an order has all its ledger rows on the day it was placed."""
+from collections import Counter
 
 AFFILIATE = ("Hoa hồng liên kết", "Hoa hồng quảng cáo liên kết", "Hoa hồng đối tác", "Hoa hồng quảng cáo đối tác",
              "Tạm giữ hoa hồng liên kết", "Hoàn tạm giữ hoa hồng liên kết", "Phí tiếp thị liên kết bên ngoài")
@@ -55,16 +56,16 @@ def day_lines(ledger) -> dict:
 
 
 def summarize(day: dict) -> dict:
-    """What a period needs from one day without its lines. ``rates`` are the fee shares of the orders charged, from
-    which the period's median is taken."""
+    """What a period needs from one day without its lines. ``rates`` counts the fee shares of the orders charged, from
+    which the period's median is taken; prices repeat, so shares do too."""
     charges = []
     for group in GROUPS:
         for name, lines in day["lines"][group].items():
             amounts = [line[3] for line in lines]
-            rates = [round(-amount / revenue, 9) for order, _, revenue, amount in lines
-                     if order and amount < 0 and revenue > 0] if group != "adjust" and not unresolved(name) else []
+            rates = Counter(-amount / revenue for order, _, revenue, amount in lines
+                            if order and amount < 0 and revenue > 0) if group != "adjust" and not unresolved(name) else {}
             charges.append([group, name, sum(amounts), len(lines), sum(a for a in amounts if a > 0),
-                            sum(a for a in amounts if a < 0), rates])
+                            sum(a for a in amounts if a < 0), [list(pair) for pair in rates.items()]])
     return {"charges": charges, **{key: day[key] for key in ("freight", "adjustment", "review", "rows")}}
 
 
@@ -79,7 +80,7 @@ def finalize(days: list[dict]) -> dict:
             charge["count"] += count
             charge["plus"] += plus
             charge["minus"] += minus
-            charge["rates"] += rates
+            charge["rates"] += (rate for rate, times in rates for _ in range(times))
     for charge in merged.values():
         rates = sorted(charge.pop("rates"))
         middle = len(rates) // 2

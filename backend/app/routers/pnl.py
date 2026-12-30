@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..core.db import get_db
 from ..core.deps import Ctx, finance_ctx
 from ..services import (finance, finance_cache, finance_costs, finance_orders, finance_returns, finance_shopee,
-                        finance_tiktok_detail, finance_tiktok_sync, tiktok_queue)
+                        finance_tiktok_daily, finance_tiktok_detail, finance_tiktok_sync, tiktok_queue)
 
 router = APIRouter(prefix="/pnl", tags=["pnl"])
 
@@ -90,6 +90,8 @@ def tiktok(request: Request, date_from: str, date_to: str, automatic_only: bool 
            ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     a, b = _period(date_from, date_to)
     ws = ctx.workspace_id
+    if automatic_only and compact:
+        finance_tiktok_daily.prepare(db, ws, a, b)
     return _large(request, db, ("tiktok", ws, a, b, automatic_only, compact), lambda: slim(
         finance.tiktok_report(db, ws, a, b, automatic_only=automatic_only, fee_detail=automatic_only, compact=compact)))
 

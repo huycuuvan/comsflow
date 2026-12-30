@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic_core import from_json
-from sqlalchemy import Text, case, cast, delete, exists, func, insert, or_, select
+from sqlalchemy import Text, and_, case, cast, delete, exists, func, insert, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ from ..core.config import get_settings
 from ..engines.common import date_range
 from ..engines.tiktok_orders import _province
 from ..models_tiktok import (TikTokOrder, TikTokOrderItem, TikTokPending, TikTokStatement, TikTokSyncDay,
-                             TikTokPayment, TikTokTransaction)
+                             TikTokDaily, TikTokPayment, TikTokTransaction)
 from . import tiktoday as tt
 
 ORDERS, BILLS = "orders", "bills"
@@ -142,6 +142,7 @@ def save_orders(db: Session, ws: UUID, shop: str, day: str, block: dict, at: dat
         if rows:
             db.execute(insert(model), rows)
     _mark(db, ws, shop, ORDERS, on, at, block["review"])
+    drop_daily(db, ws, {on})
 
 
 def save_bills(db: Session, ws: UUID, shop: str, day: str, bills: list[dict], at: datetime) -> None:
@@ -152,6 +153,9 @@ def save_bills(db: Session, ws: UUID, shop: str, day: str, bills: list[dict], at
     heads = (TikTokStatement.workspace_id == ws, TikTokStatement.shop_id == shop, TikTokStatement.statement_day == on)
     known = set(db.scalars(select(TikTokStatement.statement_id).where(*heads)))
     fresh_tx = {(b["id"], t["id"]) for b in bills for t in b["lines"]}
+    # The order days whose money this statement day touches, before and after it is replaced.
+    touched = set(db.scalars(select(TikTokTransaction.order_id).where(*scope))) | \
+        {_text(t["order"], 64) for b in bills for t in b["lines"]}
     if not known <= {b["id"] for b in bills} or not known_tx <= fresh_tx:
         raise HTTPException(409, "Thiếu sao kê hoặc giao dịch đã nhận trước đó. Giữ nguyên bản cũ.")
     db.execute(delete(TikTokTransaction).where(*scope))
@@ -177,6 +181,9 @@ def save_bills(db: Session, ws: UUID, shop: str, day: str, bills: list[dict], at
             db.execute(insert(model), rows)
     save_payments(db, ws, shop, [b["statement"] for b in bills if "statement" in b])
     _mark(db, ws, shop, BILLS, on, at)
+    days = set(db.scalars(select(TikTokOrder.order_day).where(
+        TikTokOrder.workspace_id == ws, TikTokOrder.shop_id == shop, TikTokOrder.order_id.in_(touched)).distinct()))
+    drop_daily(db, ws, days | {on})
 
 
 def save_payments(db: Session, ws: UUID, shop: str, statements: list[dict]) -> int:
@@ -314,15 +321,8 @@ def _order_items(db: Session, ws: UUID, shops, first: date, last: date, columns=
     return out
 
 
-def snapshots(db: Session, ws: UUID, days: list[str], shops) -> tuple[dict, dict]:
-    """(shop, day) -> orders and estimates of the period, and every statement from its first day onwards."""
-    first, last = date.fromisoformat(days[0]), date.fromisoformat(days[-1])
-    ids = list(shops)
-    sales = {key: {"orders": [], "pending": [], "review": mark.review, "at": _stamp(mark), "shop": key[0]}
-             for key, mark in read_days(db, ws, ids, ORDERS, days[0], days[-1]).items()}
-    receipts = {key: {"bills": [], "at": _stamp(mark), "shop": key[0]}
-                for key, mark in read_days(db, ws, ids, BILLS, days[0]).items()}
-
+def _fill_sales(db: Session, ws: UUID, ids: list, first: date, last: date, sales: dict) -> None:
+    """Put the orders placed in [first, last] and their open estimates into the day blocks."""
     I = TikTokOrderItem
     items = _order_items(db, ws, ids, first, last, (I.shop_id, I.order_id, I.product_id, I.product_name, I.sku_name,
                                                     I.seller_sku, I.quantity, I.sale_price, I.display_status))
@@ -343,6 +343,83 @@ def snapshots(db: Session, ws: UUID, days: list[str], shops) -> tuple[dict, dict
         if block is not None:
             block["pending"].append({"id": row.transaction_id, "order": row.order_id, "net": row.net,
                                      "revenue": row.revenue, **(row.components or {})})
+
+
+def lock_daily(db: Session, ws: UUID) -> None:
+    """Held while a day's figures are worked out and while new data drops them, so none is kept from old data."""
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"), {"scope": f"tt-daily:{ws}"})
+
+
+def drop_daily(db: Session, ws: UUID, days) -> None:
+    """Forget the figures of the order days whose data changed; they are worked out again when next needed."""
+    if days:
+        lock_daily(db, ws)
+        db.execute(delete(TikTokDaily).where(TikTokDaily.workspace_id == ws, TikTokDaily.day.in_(list(days))))
+
+
+def day_snapshot(db: Session, ws: UUID, day: str, shops) -> tuple[dict, dict]:
+    """``snapshots`` of one order day, with only the statement lines that concern its orders."""
+    on = date.fromisoformat(day)
+    ids = list(shops)
+    sales = {key: {"orders": [], "pending": [], "review": mark.review, "at": _stamp(mark), "shop": key[0]}
+             for key, mark in read_days(db, ws, ids, ORDERS, day, day).items()}
+    marks = read_days(db, ws, ids, BILLS, day)
+    receipts = {key: {"bills": [], "at": _stamp(mark), "shop": key[0]} for key, mark in marks.items() if key[1] == day}
+    _fill_sales(db, ws, ids, on, on, sales)
+
+    O, T = TikTokOrder, TikTokTransaction
+    lines = db.connection().execute(select(*_transaction_columns(), T.statement_day).join(
+        O, (O.workspace_id == T.workspace_id) & (O.shop_id == T.shop_id) & (O.order_id == T.order_id))
+        .where(T.workspace_id == ws, T.shop_id.in_(ids), O.order_day == on)
+        .order_by(T.statement_day, T.position)).all()
+    wanted = {(row.shop_id, row.statement_id) for row in lines}
+    heads = db.execute(select(TikTokStatement.__table__).where(
+        TikTokStatement.workspace_id == ws, TikTokStatement.shop_id.in_(ids),
+        TikTokStatement.statement_id.in_({sid for _, sid in wanted}))
+        .order_by(TikTokStatement.statement_day, TikTokStatement.statement_id))
+    bills = {}
+    for row in heads:
+        if (row.shop_id, row.statement_id) not in wanted:
+            continue
+        key = row.shop_id, row.statement_day.isoformat()
+        block = receipts.setdefault(key, {"bills": [], "at": _stamp(marks[key]) if key in marks else "", "shop": key[0]})
+        # What the statement leaves to check is asked for the whole period, not per order day.
+        bill = {"id": row.statement_id, "source": row.settlement, "net": row.net, "lines": [], "count": row.tx_count,
+                "payment": row.payment_status, "revenue": row.revenue, "review": 0}
+        block["bills"].append(bill)
+        bills[row.shop_id, row.statement_id] = bill
+    for row in lines:
+        bill = bills.get((row.shop_id, row.statement_id))
+        if bill is not None:
+            bill["lines"].append(_line(row))
+    return sales, receipts
+
+
+def statements_to_check(db: Session, ws: UUID, shops, first: str, last: str) -> tuple[bool, bool]:
+    """(something left to check on a statement of the period, an adjustment that names no order of the period)."""
+    ids, a, b = list(shops), date.fromisoformat(first), date.fromisoformat(last)
+    S, T, O = TikTokStatement, TikTokTransaction, TikTokOrder
+    review = db.scalar(select(S.statement_id).where(S.workspace_id == ws, S.shop_id.in_(ids), S.statement_day >= a,
+                                                    S.statement_day <= b, S.review != 0).limit(1))
+    placed = exists().where(O.workspace_id == ws, O.shop_id == T.shop_id, O.order_id == T.order_id, O.order_day >= a,
+                            O.order_day <= b)
+    matched = and_(func.coalesce(T.label, "") != "", T.type != "OTHER_ADJUSTMENT", placed)
+    loose = db.scalar(select(T.transaction_id).where(T.workspace_id == ws, T.shop_id.in_(ids), T.statement_day >= a,
+                                                     T.statement_day <= b,
+                                                     T.type.notin_(("ORDER", "GMV_PAYMENT_FOR_ADS")), ~matched).limit(1))
+    return review is not None, loose is not None
+
+
+def snapshots(db: Session, ws: UUID, days: list[str], shops) -> tuple[dict, dict]:
+    """(shop, day) -> orders and estimates of the period, and every statement from its first day onwards."""
+    first, last = date.fromisoformat(days[0]), date.fromisoformat(days[-1])
+    ids = list(shops)
+    sales = {key: {"orders": [], "pending": [], "review": mark.review, "at": _stamp(mark), "shop": key[0]}
+             for key, mark in read_days(db, ws, ids, ORDERS, days[0], days[-1]).items()}
+    receipts = {key: {"bills": [], "at": _stamp(mark), "shop": key[0]}
+                for key, mark in read_days(db, ws, ids, BILLS, days[0]).items()}
+
+    _fill_sales(db, ws, ids, first, last, sales)
 
     bills = {}
     heads = db.execute(select(TikTokStatement.__table__).where(

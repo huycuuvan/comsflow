@@ -104,9 +104,11 @@ def fee_ledger(parsed, rows, a) -> list[dict]:
     return parsed["ledger"] if "api" in parsed else list(tiktok_costs.fee_ledger((r.payload for r in rows), 1 - a["returnRate"]))
 
 
-def tiktok_source(db: Session, ws: uuid.UUID, d_from: str, d_to: str, a: dict, resolver, *, synced: bool):
+def tiktok_source(db: Session, ws: uuid.UUID, d_from: str, d_to: str, a: dict, resolver, *, synced: bool,
+                  daily: bool = False):
     """The order data a TikTok report is worked from: (parsed, last day reported, that day when the period was cut
-    short, uploaded rows). The rows are None when the synced days are used."""
+    short, uploaded rows). The rows are None when the synced days are used. ``daily``: the figures kept per day will do
+    (no order lines), which is much faster."""
     through = None
     if synced:
         from . import finance_tiktok_sync
@@ -115,7 +117,11 @@ def tiktok_source(db: Session, ws: uuid.UUID, d_from: str, d_to: str, a: dict, r
         cut = tiktok_store.read_through(db, ws, shops, (tiktok_store.ORDERS, tiktok_store.BILLS), d_from, d_to)
         if cut != d_to:
             d_to = through = cut
-        parsed = finance_tiktok_sync.dashboard(db, ws, d_from, d_to, resolver, a)
+        if daily:
+            from . import finance_tiktok_daily
+            parsed = finance_tiktok_daily.load(db, ws, d_from, d_to, resolver, a)
+        else:
+            parsed = finance_tiktok_sync.dashboard(db, ws, d_from, d_to, resolver, a)
         if parsed is not None:
             return parsed, d_to, through, None
     rows = _facts(db, ws, "tiktokRows", d_from, d_to)
@@ -133,7 +139,10 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
     s = settings or get_settings(db, ws)
     a = tiktok_assumptions(s)
     resolver = resolver or build_resolver(db, ws)
-    parsed, d_to, through, rows = tiktok_source(db, ws, d_from, d_to, a, resolver, synced=automatic_only and (fee_detail or synced))
+    # The quick screen and the overview need no order lines; costing screens and other callers do.
+    daily = (compact and fee_detail) or (not fee_detail and settings is not None)
+    parsed, d_to, through, rows = tiktok_source(db, ws, d_from, d_to, a, resolver, daily=daily,
+                                                synced=automatic_only and (fee_detail or synced))
     if rows is None:
         # Net values already include actual refunds and the reserve on pending orders only.
         a = {**a, "returnRate": 0}
@@ -183,7 +192,7 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
             "audit": parsed.get("audit", []), "ads": pool_info, "missing_days": missing_days, "warnings": warnings,
             "quality": {"ready": not warnings, "missing_days": len(missing_days), "ads_missing": ads_missing,
                         "missing_ads_days": missing_ads_days, "missing_ads_by_source": gaps,
-                        "cost_warnings": len(parsed["warnings"])}}
+                        "cost_warnings": parsed.get("warning_count", len(parsed["warnings"]))}}
     if through:
         report["through"] = through
     if "api" in parsed:
@@ -195,15 +204,20 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
             report["quality"]["ads_missing"] = True
     # Only the standalone TikTok screen needs the product drill-down. Do not embed orders in overview snapshots.
     if fee_detail:
-        report["feeLedger"] = fee_ledger(parsed, rows, a)
-        if any(line["needsReview"] for line in report["feeLedger"]):
+        if "fees" in parsed:  # kept per day, already grouped
+            report["feeSections"] = tiktok_fees.finalize(parsed["fees"])
+        else:
+            report["feeLedger"] = fee_ledger(parsed, rows, a)
+        if (report["feeSections"]["needsReview"] if "fees" in parsed else
+                any(line["needsReview"] for line in report["feeLedger"])):
             report["quality"]["ready"] = False
             warnings.insert(0, "Có phí hoặc điều chỉnh chưa xác định. Kiểm tra mục Phân tích chi phí và quyết toán trước khi chốt.")
     if settings is None:
         reports = {"tiktok": report, "shopee": shopee_report(db, ws, d_from, d_to, s, resolver),
                    "retail": retail_report(db, ws, d_from, d_to)}
         allocation = expense_allocation(db, ws, d_from, d_to, reports, s)
-        analysis = tiktok_product.analyze(parsed["detail"], report, allocation)
+        analysis = (tiktok_product.finalize(parsed["products"], report, allocation) if "products" in parsed else
+                    tiktok_product.analyze(parsed["detail"], report, allocation))
         report["productAnalysis"] = analysis
         if "api" in parsed:
             if analysis["pending"]:
@@ -226,7 +240,9 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
                         if key.startswith("profit") or key == "avgProfit":
                             entry[key] = None
     if compact and fee_detail:
-        report["feeSections"] = tiktok_fees.finalize([tiktok_fees.summarize(tiktok_fees.day_lines(report.pop("feeLedger")))])
+        if "feeSections" not in report:
+            report["feeSections"] = tiktok_fees.finalize(
+                [tiktok_fees.summarize(tiktok_fees.day_lines(report.pop("feeLedger")))])
         for product in report.get("productAnalysis", {}).get("products", []):
             product.pop("lines", None)
     return report
@@ -407,6 +423,8 @@ def hide_incomplete_totals(overview: dict) -> None:
 
 def overview(db: Session, ws: uuid.UUID, d_from: str, d_to: str, channels: list[str] | None = None) -> dict:
     """The cross-channel figures. Screens, goals, planning and alerts all ask for the same periods, so they are kept."""
+    from . import finance_tiktok_daily
+    finance_tiktok_daily.prepare(db, ws, d_from, d_to)
     key = ("overview", ws, d_from, d_to, tuple(channels or ()))
     # A copy: callers blank out what may not be shown.
     return copy.deepcopy(finance_cache.remember(db, key, lambda: _overview(db, ws, d_from, d_to, channels)))

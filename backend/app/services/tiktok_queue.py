@@ -20,7 +20,8 @@ from ..core.config import get_settings
 from ..core.deps import Ctx, audit
 from ..engines.common import date_range
 from ..models_tiktok import TikTokSyncDay, TikTokSyncJob, TikTokSyncTask
-from . import finance_tiktok_sync as sync_service, tiktok_sales, tiktok_shops, tiktok_store as store, tiktoday as tt
+from . import (finance_tiktok_daily, finance_tiktok_sync as sync_service, tiktok_sales, tiktok_shops,
+               tiktok_store as store, tiktoday as tt)
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,8 @@ RETRY_SECONDS = 30
 # The server syncs by itself once a day, from this hour (Vietnam), up to the end of yesterday.
 AUTO_HOUR = 6
 AUTO_CHECK_SECONDS = 600
+# How often days whose data changed are worked out again for the report screens.
+PREBUILD_SECONDS = 30
 LEASE = timedelta(minutes=30)
 
 
@@ -195,11 +198,17 @@ def auto_sync(db: Session, now: datetime) -> int:
 
 
 def _schedule(sessions, stop: threading.Event) -> None:
-    while not stop.wait(AUTO_CHECK_SECONDS):
+    checked = time.monotonic()
+    while not stop.wait(PREBUILD_SECONDS):
         try:
-            if get_settings().tiktoday_api_key:
-                with sessions() as db:
-                    auto_sync(db, _now())
+            with sessions() as db:  # not while a sync is rewriting days
+                if not db.scalar(select(TikTokSyncJob.id).where(TikTokSyncJob.status == "running").limit(1)):
+                    finance_tiktok_daily.prebuild(db)
+            if time.monotonic() - checked >= AUTO_CHECK_SECONDS:
+                checked = time.monotonic()
+                if get_settings().tiktoday_api_key:
+                    with sessions() as db:
+                        auto_sync(db, _now())
         except Exception:  # noqa: BLE001  try again at the next check
             log.exception("TikTok daily sync")
 
