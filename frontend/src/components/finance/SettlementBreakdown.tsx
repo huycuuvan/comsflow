@@ -1,32 +1,53 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
+import { usePeriod } from '../../context/PeriodContext'
+import { get } from '../../lib/api'
 import { fmtDate, fmtNum, fmtPct, fmtVnd } from '../../lib/format'
-import { Drawer, Empty, Table, Td } from '../ui'
+import { Drawer, Empty, ErrorBox, Pagination, Spinner, Table, Td } from '../ui'
 import FeeReview from './FeeReview'
-import { feeSections, totals, type Charge, type Part, type Report } from './ProfitBridge'
+import { feeSections, totals, type Charge, type ChargeLine, type Part, type Report } from './ProfitBridge'
+
+type ChargePage = { total: number; amount: number; page: number; size: number; rows: ChargeLine[] }
 
 function ChargeOrders({ charge, flagged, source, onClose }: {
   charge: Charge; flagged: boolean; source: string; onClose: () => void
 }) {
+  const { from, to } = usePeriod()
   const [query, setQuery] = useState('')
   const [highOnly, setHighOnly] = useState(flagged)
-  const rows = charge.lines.filter(l => (!highOnly || l.high) && l.order.includes(query.trim()))
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  // A single statement holds its own lines; a period's lines stay on the server until asked for.
+  const local = charge.lines?.filter(l => (!highOnly || l.high) && l.order.includes(query.trim()))
+  const remote = useQuery({
+    queryKey: ['tiktok', 'fee-lines', from, to, charge.group, charge.name, query.trim(), highOnly, page, size],
+    queryFn: () => get<ChargePage>('/pnl/tiktok/fee-lines', { date_from: from, date_to: to, group: charge.group,
+      name: charge.name, q: query.trim(), high: highOnly, page, size }),
+    enabled: !local,
+    placeholderData: keepPreviousData,
+  })
+  const rows = local ? local.slice((page - 1) * size, page * size) : remote.data?.rows ?? []
+  const total = local ? local.length : remote.data?.total ?? 0
+  const shown = local ? local.reduce((n, l) => n + l.amount, 0) : remote.data?.amount
   return <Drawer wide open title={charge.name} subtitle={source} onClose={onClose}>
     <div className="space-y-4">
       <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-linear-to-br from-[#163339] to-[#0d7268] p-4 text-white">
         <div><p className="text-xs text-teal-100">Tổng trong kỳ</p><b>{fmtVnd(charge.amount)}</b></div>
-        <div><p className="text-xs text-teal-100">{fmtNum(rows.length)} dòng đang xem</p><b>{fmtVnd(rows.reduce((n, l) => n + l.amount, 0))}</b></div>
+        <div><p className="text-xs text-teal-100">{fmtNum(total)} dòng đang xem</p><b>{fmtVnd(shown)}</b></div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <input type="search" className="min-w-0 flex-1" placeholder="Tìm mã đơn" aria-label="Tìm mã đơn" value={query} onChange={e => setQuery(e.target.value)} />
+        <input type="search" className="min-w-0 flex-1" placeholder="Tìm mã đơn" aria-label="Tìm mã đơn" value={query}
+          onChange={e => { setQuery(e.target.value); setPage(1) }} />
         {!!charge.flagged && <label className="flex items-center gap-2 text-sm text-amber-800">
-          <input type="checkbox" checked={highOnly} onChange={e => setHighOnly(e.target.checked)} />
+          <input type="checkbox" checked={highOnly} onChange={e => { setHighOnly(e.target.checked); setPage(1) }} />
           Chỉ xem phí cao ({fmtNum(charge.flagged)})
         </label>}
       </div>
       {charge.baseline != null && <p className="text-xs text-ink-600">Đánh dấu khi tỷ lệ phí trên doanh thu đơn từ gấp đôi mức trung vị {fmtPct(charge.baseline, 2)} của các đơn chịu phí này.</p>}
-      {!rows.length ? <Empty>Không có dòng phù hợp.</Empty> :
-        <div className="prd"><Table stack paginate unit="dòng" pageParam="feeOrder" resetKey={query + String(highOnly)} head={[
+      <ErrorBox error={remote.error} onRetry={() => remote.refetch()} />
+      {!local && remote.isLoading ? <Spinner /> : !rows.length ? <Empty>Không có dòng phù hợp.</Empty> :
+        <div className="prd"><Table stack head={[
           { label: 'Mã đơn' }, { label: 'Doanh thu đơn', right: true }, { label: 'Số tiền', right: true }, { label: '% trên đơn', right: true },
         ]}>
           {rows.map((l, i) => <tr key={i}>
@@ -37,6 +58,8 @@ function ChargeOrders({ charge, flagged, source, onClose }: {
               {l.high && <div className="text-xs font-medium text-amber-800">Phí cao</div>}</Td>
           </tr>)}
         </Table></div>}
+      {total > 50 && <Pagination page={page} pageSize={size} total={total} onPage={setPage} unit="dòng"
+        onPageSize={n => { setSize(n); setPage(1) }} busy={remote.isFetching} />}
       <p className="text-xs text-ink-500">Các dòng chưa xác định và giao dịch thiếu mã được giữ riêng. Các khoản đã rõ được gộp theo đơn.</p>
     </div>
   </Drawer>
@@ -46,7 +69,9 @@ const negative = (value: number | null) => value == null ? null : -value
 
 export default function SettlementBreakdown({ report: r, source, compact = false, empty = false }: { empty?: boolean; report: Report; source: string; compact?: boolean }) {
   const { fees, remaining, operations, profit, margin } = totals(r)
-  const sections = useMemo(() => feeSections(r.ledger, r.platform), [r.ledger, r.platform])
+  const sections = useMemo(() => r.sections
+    ? { ...r.sections, difference: Math.round(-r.platform) - r.sections.freight - r.sections.feeTotal }
+    : feeSections(r.ledger, r.platform), [r.sections, r.ledger, r.platform])
   const [selected, setSelected] = useState<{ name: string; flagged: boolean } | null>(null)
   const selectedCharge = selected && [...sections.regular, ...sections.affiliate, ...sections.shippingParts, ...sections.adjustmentParts]
     .find(c => c.name === selected.name)
@@ -143,7 +168,7 @@ export default function SettlementBreakdown({ report: r, source, compact = false
           {group(['A. Doanh thu thuần', r.revenue], r.revenueParts)}
           {group(['B. Phí sàn & ADS', negative(fees)], [], <>
             {!empty && <div className="py-2 text-xs leading-relaxed text-ink-500">
-              {r.ledger.length ? 'Bấm ↗ để tra đơn. Khoản âm là tiền trừ, khoản dương là tiền cộng.' : 'Nguồn chưa có chi tiết từng khoản phí.'}
+              {r.ledger.length || r.sections?.rows ? 'Bấm ↗ để tra đơn. Khoản âm là tiền trừ, khoản dương là tiền cộng.' : 'Nguồn chưa có chi tiết từng khoản phí.'}
             </div>}
             {subgroup('Phí sàn', negative(r.platform), <>
               {sections.regular.map(chargeRow)}

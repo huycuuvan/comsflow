@@ -6,7 +6,7 @@ import OrderDashboard from '../../components/finance/OrderDashboard'
 import ReturnDashboard from '../../components/finance/ReturnDashboard'
 import FinanceDashboard, { type QuickReport } from '../../components/finance/FinanceDashboard'
 import ThroughNotice from '../../components/finance/ThroughNotice'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Card, ErrorBox, Notice, PageHeader, Spinner, Table, Td, Button } from '../../components/ui'
@@ -49,7 +49,7 @@ function TiktokReportView() {
   const { from, to } = usePeriod()
   const [source, setSource] = useState('period')
   const period = source === 'period'
-  const q = useQuery({ enabled: source !== 'sync', queryKey: ['tiktok', 'report', from, to, 'automatic'], queryFn: () => get<QuickReport>('/pnl/tiktok', { date_from: from, date_to: to, automatic_only: true }) })
+  const q = useQuery({ enabled: source !== 'sync', queryKey: ['tiktok', 'report', from, to, 'automatic'], placeholderData: keepPreviousData, queryFn: () => get<QuickReport>('/pnl/tiktok', { date_from: from, date_to: to, automatic_only: true, compact: true }) })
   const r = q.isError ? undefined : q.data
   const [allWarn, setAllWarn] = useState(false)
 

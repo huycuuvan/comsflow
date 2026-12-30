@@ -7,7 +7,7 @@ import { get } from '../../lib/api'
 import { fmtDate, fmtVnd } from '../../lib/format'
 import TikTokTrendChart, { type DetailedReport } from './TikTokTrendChart'
 import { Button, Card, Empty, ErrorBox, Notice } from '../ui'
-import { classify, fromStatement, type FeeEntry, type Part, type Kind, type Report, type Transaction } from './ProfitBridge'
+import { classify, fromStatement, type Part, type Kind, type Report, type Transaction, type ServerSections } from './ProfitBridge'
 import SettlementBreakdown from './SettlementBreakdown'
 
 interface Statement { id: string; date: string; settlement: number }
@@ -116,7 +116,7 @@ function Statements() {
 }
 
 export type QuickReport = DetailedReport & {
-  feeLedger?: FeeEntry[]
+  feeSections?: ServerSections
   through?: string
   api?: { settled: number; estimated: number; reserve: number; cancelled?: number; returned?: number; allocated?: boolean; alerts: Alert[]; issues: string[]; at: string | null }
 }
@@ -137,10 +137,9 @@ export default function FinanceDashboard({ data, source, onSource }: { source: s
   const adParts: Part[] = split
     ? [['ADS Video trước thuế', -video], ['ADS LIVE trước thuế', -live]]
     : [['ADS trước thuế', adsMissing ? null : -t.adsRaw]]
-  const ledger = data.feeLedger ?? []
-  const adjustment = ledger.reduce((n, row) => n + row.adjustment, 0)
+  const adjustment = data.feeSections?.adjustment ?? 0
   const r: Report = {
-    revenue: t.gmvAfter, platform: t.gmvAfter - t.settleAfter + adjustment, adjustment, ledger, tax: t.taxDeduction,
+    revenue: t.gmvAfter, platform: t.gmvAfter - t.settleAfter + adjustment, adjustment, ledger: [], sections: data.feeSections, tax: t.taxDeduction,
     ads: adsMissing ? null : t.adsActual,
     cogs: !hasData || data.quality.cost_warnings || data.audit.some((x) => x.unmatched) ? null : t.cogsAfter,
     fixed: sum(true), variable: variable == null ? null : variable + t.ops,

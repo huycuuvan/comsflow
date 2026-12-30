@@ -1,28 +1,29 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Drawer, Empty, Table, Td } from '../ui'
+import { Drawer, Empty, ErrorBox, Pagination, Spinner, Table, Td } from '../ui'
+import { usePeriod } from '../../context/PeriodContext'
+import { get } from '../../lib/api'
 import { fmtDate, fmtNum, fmtPct, fmtVnd } from '../../lib/format'
-import type { Product, ProductLine } from './TikTokTrendChart'
+import type { Product } from './TikTokTrendChart'
 
-function summarize(lines: ProductLine[], field: 'date' | 'sku' | 'order') {
-  const rows = new Map<string, { id: string; revenue: number; qty: number; date: string; settle: number; cogs: number }>()
-  for (const line of lines) {
-    const id = line[field] || 'Chưa xác định'
-    const row = rows.get(id) ?? { id, revenue: 0, qty: 0, date: line.date, settle: 0, cogs: 0 }
-    row.revenue += line.revenue
-    row.qty += line.qty ?? 0
-    row.settle += line.settle
-    row.cogs += line.cogs
-    rows.set(id, row)
-  }
-  return [...rows.values()]
-}
+type Row = { id: string; date: string; qty: number; revenue: number; settle: number; cogs: number }
+type Lines = { daily: { date: string; revenue: number }[]; skus: Row[]; orders: { total: number; page: number; size: number; rows: Row[] } }
 
 export default function ProductDetailDrawer({ product: p, onClose }: { product: Product; onClose: () => void }) {
+  const { from, to } = usePeriod()
   const [search, setSearch] = useState('')
-  const daily = summarize(p.lines, 'date')
-  const skus = summarize(p.lines, 'sku').sort((a, b) => b.revenue - a.revenue)
-  const orders = summarize(p.lines, 'order').reverse().filter((o) => o.id.toLowerCase().includes(search.toLowerCase().trim()))
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  const query = useQuery({
+    queryKey: ['tiktok', 'product-lines', from, to, p.code, search.trim(), page, size],
+    queryFn: () => get<Lines>('/pnl/tiktok/product-lines', { date_from: from, date_to: to, code: p.code, q: search.trim(), page, size }),
+    enabled: !p.manual,
+    placeholderData: keepPreviousData,
+  })
+  const daily = query.data?.daily ?? []
+  const skus = query.data?.skus ?? []
+  const orders = query.data?.orders
   return (
     <Drawer wide open title={p.code} onClose={onClose} subtitle="Báo cáo theo kỳ · Số tiền sau hoàn dự kiến">
       <div className="space-y-5">
@@ -50,19 +51,22 @@ export default function ProductDetailDrawer({ product: p, onClose }: { product: 
             </AreaChart>
           </ResponsiveContainer>
         </div>
-        {p.manual ? <Empty>Nhập tay theo ngày nên chưa có mã đơn và SKU.</Empty> : (
+        <ErrorBox error={query.error} onRetry={() => query.refetch()} />
+        {p.manual ? <Empty>Nhập tay theo ngày nên chưa có mã đơn và SKU.</Empty> : !query.data ? <Spinner /> : (
           <>
             <h3 className="font-semibold">Phân loại SKU</h3>
             <Table paginate unit="SKU" pageParam="skuDetail" resetKey={p.code} head={[{ label: 'SKU' }, { label: 'SL', right: true }, { label: 'Doanh thu', right: true }, { label: 'Giá vốn', right: true }]}>
               {skus.map((s) => <tr key={s.id}><Td>{s.id}</Td><Td right>{fmtNum(s.qty)}</Td><Td right>{fmtVnd(s.revenue)}</Td><Td right>{fmtVnd(p.cogs == null ? null : s.cogs)}</Td></tr>)}
             </Table>
             <h3 className="font-semibold">Đơn hàng liên quan</h3>
-            <input type="search" placeholder="Tìm mã đơn…" aria-label="Tìm mã đơn" value={search} onChange={(e) => setSearch(e.target.value)} />
-            {orders.length === 0 ? <Empty>Không có đơn phù hợp.</Empty> : (
-              <Table paginate unit="đơn" pageParam="orderDetail" resetKey={p.code + ':' + search} head={[{ label: 'Mã đơn' }, { label: 'Ngày' }, { label: 'SL', right: true }, { label: 'Doanh thu', right: true }, { label: 'Sau phí sàn', right: true }]}>
-                {orders.map((o) => <tr key={o.id}><Td>{o.id}</Td><Td>{fmtDate(o.date)}</Td><Td right>{fmtNum(o.qty)}</Td><Td right>{fmtVnd(o.revenue)}</Td><Td right>{fmtVnd(o.settle)}</Td></tr>)}
+            <input type="search" placeholder="Tìm mã đơn…" aria-label="Tìm mã đơn" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} />
+            {!orders?.rows.length ? <Empty>Không có đơn phù hợp.</Empty> : (
+              <Table head={[{ label: 'Mã đơn' }, { label: 'Ngày' }, { label: 'SL', right: true }, { label: 'Doanh thu', right: true }, { label: 'Sau phí sàn', right: true }]}>
+                {orders.rows.map((o) => <tr key={o.id}><Td>{o.id}</Td><Td>{fmtDate(o.date)}</Td><Td right>{fmtNum(o.qty)}</Td><Td right>{fmtVnd(o.revenue)}</Td><Td right>{fmtVnd(o.settle)}</Td></tr>)}
               </Table>
             )}
+            {!!orders && orders.total > 50 && <Pagination page={page} pageSize={size} total={orders.total} onPage={setPage} unit="đơn"
+              onPageSize={(n) => { setSize(n); setPage(1) }} busy={query.isFetching} />}
             <p className="text-xs text-ink-500">Mỗi đơn chỉ hiển thị tiền của mã đang xem. Đơn quy đổi chia đều cho số mã khác nhau trong đơn.</p>
           </>
         )}

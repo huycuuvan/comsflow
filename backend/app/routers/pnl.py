@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..core.db import get_db
 from ..core.deps import Ctx, finance_ctx
 from ..services import (finance, finance_cache, finance_costs, finance_orders, finance_returns, finance_shopee,
-                        finance_tiktok_sync, tiktok_queue)
+                        finance_tiktok_detail, finance_tiktok_sync, tiktok_queue)
 
 router = APIRouter(prefix="/pnl", tags=["pnl"])
 
@@ -86,12 +86,29 @@ def overview(date_from: str, date_to: str, channels: str | None = None, detail: 
 
 
 @router.get("/tiktok")
-def tiktok(request: Request, date_from: str, date_to: str, automatic_only: bool = False, ctx: Ctx = Depends(finance_ctx),
-           db: Session = Depends(get_db)):
+def tiktok(request: Request, date_from: str, date_to: str, automatic_only: bool = False, compact: bool = False,
+           ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
     a, b = _period(date_from, date_to)
     ws = ctx.workspace_id
-    return _large(request, db, ("tiktok", ws, a, b, automatic_only), lambda: slim(
-        finance.tiktok_report(db, ws, a, b, automatic_only=automatic_only, fee_detail=automatic_only)))
+    return _large(request, db, ("tiktok", ws, a, b, automatic_only, compact), lambda: slim(
+        finance.tiktok_report(db, ws, a, b, automatic_only=automatic_only, fee_detail=automatic_only, compact=compact)))
+
+
+@router.get("/tiktok/fee-lines")
+def tiktok_fee_lines(date_from: str, date_to: str, group: str = Query(pattern="^(fee|shipping|adjust)$"),
+                     name: str = Query(max_length=200), q: str = Query("", max_length=64), high: bool = False,
+                     page: int = Query(1, ge=1, le=100_000), size: int = Query(50, ge=1, le=200),
+                     ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_tiktok_detail.fee_lines(db, ctx.workspace_id, *_period(date_from, date_to), group, name,
+                                           search=q.strip(), high_only=high, number=page, size=size)
+
+
+@router.get("/tiktok/product-lines")
+def tiktok_product_lines(date_from: str, date_to: str, code: str = Query(max_length=200), q: str = Query("", max_length=64),
+                         page: int = Query(1, ge=1, le=100_000), size: int = Query(50, ge=1, le=200),
+                         ctx: Ctx = Depends(finance_ctx), db: Session = Depends(get_db)):
+    return finance_tiktok_detail.product_lines(db, ctx.workspace_id, *_period(date_from, date_to), code,
+                                               search=q.strip().lower(), number=page, size=size)
 
 
 @router.get("/tiktok/sync")

@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from ..engines import expenses as exp
+from ..engines import expenses as exp, tiktok_fees
 from ..engines import retail as retail_engine
 from ..engines import shopee as shopee_engine
 from ..engines import tiktok as tiktok_engine
@@ -100,13 +100,15 @@ def tiktok_ads_pool(db: Session, ws: uuid.UUID, d_from: str, d_to: str, source: 
 
 # ---------------------------------------------------------------- per-channel reports
 
-def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: dict | None = None, resolver=None, *,
-                  automatic_only: bool = False, fee_detail: bool = False, synced: bool = False) -> dict:
-    s = settings or get_settings(db, ws)
-    a = tiktok_assumptions(s)
-    resolver = resolver or build_resolver(db, ws)
-    parsed = through = None
-    if automatic_only and (fee_detail or synced):
+def fee_ledger(parsed, rows, a) -> list[dict]:
+    return parsed["ledger"] if "api" in parsed else list(tiktok_costs.fee_ledger((r.payload for r in rows), 1 - a["returnRate"]))
+
+
+def tiktok_source(db: Session, ws: uuid.UUID, d_from: str, d_to: str, a: dict, resolver, *, synced: bool):
+    """The order data a TikTok report is worked from: (parsed, last day reported, that day when the period was cut
+    short, uploaded rows). The rows are None when the synced days are used."""
+    through = None
+    if synced:
         from . import finance_tiktok_sync
         # A day just begun must not blank the whole month: stop at the last synced day and say so.
         shops = finance_tiktok_sync.active_shops(db, ws)
@@ -114,13 +116,25 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
         if cut != d_to:
             d_to = through = cut
         parsed = finance_tiktok_sync.dashboard(db, ws, d_from, d_to, resolver, a)
-    if parsed is None:
-        rows = _facts(db, ws, "tiktokRows", d_from, d_to)
-        payloads = [tiktok_costs.operating_payload(r.payload) for r in rows]
-        headers = sorted({k for p in payloads for k in p.keys()})
-        sheet = [headers] + [[p.get(h) for h in headers] for p in payloads] if payloads else []
-        parsed = tiktok_engine.parse_rows(sheet, resolver) if sheet else {"dates": [], "detail": [], "warnings": [], "audit": [], "diagnostics": {}}
-    else:
+        if parsed is not None:
+            return parsed, d_to, through, None
+    rows = _facts(db, ws, "tiktokRows", d_from, d_to)
+    payloads = [tiktok_costs.operating_payload(r.payload) for r in rows]
+    headers = sorted({k for p in payloads for k in p.keys()})
+    sheet = [headers] + [[p.get(h) for h in headers] for p in payloads] if payloads else []
+    parsed = tiktok_engine.parse_rows(sheet, resolver) if sheet else {"dates": [], "detail": [], "warnings": [], "audit": [], "diagnostics": {}}
+    return parsed, d_to, through, rows
+
+
+def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: dict | None = None, resolver=None, *,
+                  automatic_only: bool = False, fee_detail: bool = False, synced: bool = False,
+                  compact: bool = False) -> dict:
+    """``compact``: send fee totals and product totals only; the order lines are asked for when a drawer opens."""
+    s = settings or get_settings(db, ws)
+    a = tiktok_assumptions(s)
+    resolver = resolver or build_resolver(db, ws)
+    parsed, d_to, through, rows = tiktok_source(db, ws, d_from, d_to, a, resolver, synced=automatic_only and (fee_detail or synced))
+    if rows is None:
         # Net values already include actual refunds and the reserve on pending orders only.
         a = {**a, "returnRate": 0}
     manual = [] if automatic_only else [{"date": r.date.isoformat(), "enabled": r.enabled, "gmv": float(r.gmv), "settle": float(r.settle), "cogs": float(r.cogs),
@@ -181,8 +195,7 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
             report["quality"]["ads_missing"] = True
     # Only the standalone TikTok screen needs the product drill-down. Do not embed orders in overview snapshots.
     if fee_detail:
-        report["feeLedger"] = (parsed["ledger"] if "api" in parsed else
-                               list(tiktok_costs.fee_ledger((r.payload for r in rows), 1 - a["returnRate"])))
+        report["feeLedger"] = fee_ledger(parsed, rows, a)
         if any(line["needsReview"] for line in report["feeLedger"]):
             report["quality"]["ready"] = False
             warnings.insert(0, "Có phí hoặc điều chỉnh chưa xác định. Kiểm tra mục Phân tích chi phí và quyết toán trước khi chốt.")
@@ -212,6 +225,10 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
                     for key in entry:
                         if key.startswith("profit") or key == "avgProfit":
                             entry[key] = None
+    if compact and fee_detail:
+        report["feeSections"] = tiktok_fees.finalize([tiktok_fees.summarize(tiktok_fees.day_lines(report.pop("feeLedger")))])
+        for product in report.get("productAnalysis", {}).get("products", []):
+            product.pop("lines", None)
     return report
 
 
