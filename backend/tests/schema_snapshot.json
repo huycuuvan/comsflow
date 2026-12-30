@@ -3013,6 +3013,24 @@
   ],
   "unique": []
  },
+ "tt_daily": {
+  "columns": {
+   "built_at": "TIMESTAMP WITH TIME ZONE NOT NULL",
+   "data": "JSONB NOT NULL",
+   "day": "DATE NOT NULL",
+   "kind": "VARCHAR(10) NOT NULL",
+   "name": "VARCHAR(200) NOT NULL",
+   "version": "VARCHAR(40) NOT NULL",
+   "workspace_id": "UUID NOT NULL"
+  },
+  "primary_key": [
+   "workspace_id",
+   "day",
+   "kind",
+   "name"
+  ],
+  "unique": []
+ },
  "tt_order_items": {
   "columns": {
    "cancel_reason": "VARCHAR(500) NOT NULL",

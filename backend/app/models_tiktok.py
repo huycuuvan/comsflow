@@ -175,6 +175,20 @@ class TikTokPayment(WorkspaceScoped, Base):
     amount: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
+class TikTokDaily(WorkspaceScoped, Base):
+    """Report figures of one order day, worked out from the tables above so that a screen only adds days up. ``kind``
+    'day' holds the totals; the other kinds hold the order lines a drawer asks for. Rebuilt whenever the day's data, the
+    cost prices or the calculation change (``version``); safe to empty at any time."""
+    __tablename__ = "tt_daily"
+    __table_args__ = (PrimaryKeyConstraint("workspace_id", "day", "kind", "name"),)
+    day: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(10))  # day | product | fee | shipping | adjust
+    name: Mapped[str] = mapped_column(String(200), default="")
+    version: Mapped[str] = mapped_column(String(40))
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    data: Mapped[dict | list] = mapped_column(JSONB(none_as_null=True))
+
+
 class TikTokSyncDay(WorkspaceScoped, Base):
     """What has been read: a day with no order or statement is still a day that was read."""
     __tablename__ = "tt_sync_days"

@@ -36,6 +36,8 @@ export interface Report {
   fixed: number | null
   variable: number | null
   ledger: FeeEntry[]
+  /** Totals worked out by the server, whose order lines are asked for when a drawer opens. */
+  sections?: ServerSections
   revenueParts: Part[]
   adParts: Part[]
   expenseParts: Part[]
@@ -108,12 +110,22 @@ export function fromStatement(rows: Transaction[], costs: Costs, mapping: Record
 }
 
 type Order = { order: string; date: string; revenue: number }
+export type ChargeLine = Order & { amount: number; high: boolean }
 export type Charge = {
+  group: 'fee' | 'shipping' | 'adjust'
   name: string
   amount: number
-  lines: (Order & { amount: number; high: boolean })[]
+  count: number
+  plus: number
+  minus: number
+  /** Absent for a period report: the drawer asks the server for them page by page. */
+  lines?: ChargeLine[]
   flagged: number
   baseline: number | null
+}
+export type ServerSections = {
+  regular: Charge[]; affiliate: Charge[]; shippingParts: Charge[]; adjustmentParts: Charge[]; review: Charge[]; alerts: Charge[]
+  commission: number; feeTotal: number; freight: number; adjustment: number; rows: number
 }
 const affiliateNames = ['Hoa hồng liên kết', 'Hoa hồng quảng cáo liên kết', 'Hoa hồng đối tác', 'Hoa hồng quảng cáo đối tác',
   'Tạm giữ hoa hồng liên kết', 'Hoàn tạm giữ hoa hồng liên kết', 'Phí tiếp thị liên kết bên ngoài']
@@ -146,7 +158,7 @@ export function feeSections(ledger: FeeEntry[], platform: number) {
     add(adjustments, 'Điều chỉnh chưa tách', row.adjustment - sum(row.adjustments))
   })
 
-  function charges(groups: typeof fees, monitor = false): Charge[] {
+  function charges(groups: typeof fees, group: Charge['group'], monitor = false): Charge[] {
     return Array.from(groups, ([name, entries]) => {
       const lines = Array.from(entries, ([order, amount]) => ({ ...order, amount, high: false }))
         .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
@@ -162,13 +174,14 @@ export function feeSections(ledger: FeeEntry[], platform: number) {
           flagged++
         }
       }
-      return { name, lines, flagged, baseline, amount: lines.reduce((n, l) => n + l.amount, 0) }
+      return { group, name, lines, flagged, baseline, count: lines.length, amount: lines.reduce((n, l) => n + l.amount, 0),
+        plus: lines.reduce((n, l) => n + Math.max(l.amount, 0), 0), minus: lines.reduce((n, l) => n + Math.min(l.amount, 0), 0) }
     })
   }
-  const all = charges(fees, true)
+  const all = charges(fees, 'fee', true)
   const affiliate = all.filter(c => affiliateNames.includes(c.name))
-  const shippingParts = charges(shipping, true)
-  const adjustmentParts = charges(adjustments)
+  const shippingParts = charges(shipping, 'shipping', true)
+  const adjustmentParts = charges(adjustments, 'adjust')
   return {
     regular: all.filter(c => !affiliateNames.includes(c.name)), affiliate, freight, shippingParts,
     commission: affiliate.reduce((n, c) => n + c.amount, 0),

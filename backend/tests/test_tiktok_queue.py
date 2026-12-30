@@ -344,3 +344,25 @@ def test_the_server_syncs_once_a_day_up_to_yesterday(client, auth, db_session, s
     assert job["from"] == day_ago(3) and job["to"] == day_ago(1) and job["total"] > 0
     tiktok_queue.drain(db_session)
     assert client.get(JOB, headers=auth).json()["status"] == "done"
+
+
+def test_the_report_sends_totals_and_the_drawers_ask_for_lines(client, auth, db_session, shop):
+    shop.orders.append(order("104", FIRST))
+    shop.bills["33"], shop.paid["33"] = (SECOND, [paid("t4", "104")]), {}
+    run_job(client, auth, db_session)
+    shop.calls.clear()
+    made = client.get("/api/pnl/tiktok", headers=auth, params=period(automatic_only=True, compact=True))
+    assert made.is_success, made.text
+    body = made.json()
+    assert "feeLedger" not in body and all("lines" not in p for p in body["productAnalysis"]["products"])
+    charge = next(c for c in body["feeSections"]["regular"] if c["name"] == "Phí giao dịch")
+    assert charge["amount"] == -60 and charge["count"] == 3 and "lines" not in charge
+    asked = period(group="fee", name="Phí giao dịch")
+    page = client.get("/api/pnl/tiktok/fee-lines", headers=auth, params={**asked, "size": 2}).json()
+    assert page["total"] == 3 and page["amount"] == -60 and len(page["rows"]) == 2
+    found = client.get("/api/pnl/tiktok/fee-lines", headers=auth, params={**asked, "q": "104"}).json()
+    assert [(r["order"], r["amount"], r["revenue"]) for r in found["rows"]] == [("104", -20, 100)]
+    code = body["productAnalysis"]["products"][0]["code"]
+    lines = client.get("/api/pnl/tiktok/product-lines", headers=auth, params=period(code=code)).json()
+    assert lines["orders"]["total"] == 3 and sum(s["qty"] for s in lines["skus"]) == 3
+    assert sum(d["revenue"] for d in lines["daily"]) == 300 and shop.calls == []

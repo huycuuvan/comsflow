@@ -127,6 +127,8 @@ Còn phải trả = max(0, Doanh thu − Đã trả)
 - Cửa sổ **Quyết toán TikTok Shop** ở màn Đối soát đọc sao kê đã lưu theo kỳ đang lọc (`GET /pnl/tiktok/sync/statements`), không gọi TikToday; ngày chưa đồng bộ được đếm và cảnh báo. Khoản chờ quyết toán là của đơn đặt trong kỳ, theo lần đồng bộ.
 - Máy chủ **tự đồng bộ mỗi ngày** từ 6:00 giờ Việt Nam, đến hết hôm qua, cho workspace đã từng đồng bộ: đọc từ ngày 1 tháng trước (không lùi quá ngày sớm nhất đã đồng bộ), ngày đã chốt được bỏ qua. Trong ngày đã có lần đồng bộ phủ đến hôm qua (kể cả lỗi hay huỷ) thì không tự chạy lại.
 - Kỳ chỉ còn thiếu các ngày gần nhất (tối đa 3 ngày, tính cả hôm nay) thì báo cáo hiện số **đến ngày đã đồng bộ** và ghi rõ ngày đó. Thiếu ngày cũ hơn hoặc thiếu ở giữa kỳ thì vẫn để trống.
+- **Số cộng sẵn theo ngày đặt** (bảng `tt_daily`): Tổng quan và Báo cáo nhanh cộng các ngày đã tính thay vì đọc lại mọi đơn. Ngày được tính lại khi đơn, sao kê trả tiền cho đơn của ngày đó, bảng giá vốn, mã sản phẩm, shop, tỷ lệ hoàn hoặc cách tính thay đổi; máy chủ tính trước mỗi 30 giây cho 92 ngày gần nhất, chỉ đọc database. Xoá trắng bảng lúc nào cũng được.
+- Báo cáo nhanh chỉ trả số tổng (`compact=true`); đơn của từng loại phí (`GET /pnl/tiktok/fee-lines`) và chi tiết sản phẩm (`GET /pnl/tiktok/product-lines`) tải khi mở ngăn kéo.
 - Ngày đơn lưu xong của shop bật "Tính số bán" được ghi luôn vào số bán của Sản xuất, trong cùng một giao dịch database (xem `07-production.md`).
 - Ngày đã đọc không bao giờ mất dữ liệu cũ: bản mới thiếu đơn/sao kê đã nhận thì từ chối ghi.
 - Báo cáo nhanh, Đối soát sao kê, Đơn hàng (Sản phẩm, Khu vực), Hoàn/Hủy theo ngày đặt và Phân tích sao kê đọc từ database. Hoàn/Hủy theo **ngày phát sinh** vẫn đọc trực tiếp TikToday.

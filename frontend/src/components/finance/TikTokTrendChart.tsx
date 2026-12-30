@@ -7,10 +7,9 @@ import type { TiktokReport } from '../tiktok-types'
 import { Card, Empty } from '../ui'
 import ProductRanking from './ProductRanking'
 
-export type ProductLine = { date: string; order: string; sku: string; qty: number | null; revenue: number; settle: number; cogs: number }
 export type Product = {
   code: string; manual: boolean; orders: number; orderShare: number; qty: number | null; revenue: number
-  fees: number; tax: number; ads: number | null; ops: number | null; cogs: number | null; profit: number | null; lines: ProductLine[]
+  fees: number; tax: number; ads: number | null; ops: number | null; cogs: number | null; profit: number | null
 }
 export type Day = { date: string; revenue: number; orders: number; profit: number | null }
 export type Analysis = {
@@ -110,7 +109,7 @@ export default function TikTokTrendChart({ data }: { data: DetailedReport }) {
   const lastFrom = shiftIso(data.from, -length)
   const lastTo = shiftIso(data.from, -1)
   const previous = useQuery({ queryKey: ['tiktok', 'report', lastFrom, lastTo, 'automatic'], enabled: length > 0 && !!analysis?.trend.length,
-    queryFn: () => get<DetailedReport>('/pnl/tiktok', { date_from: lastFrom, date_to: lastTo, automatic_only: true }) })
+    queryFn: () => get<DetailedReport>('/pnl/tiktok', { date_from: lastFrom, date_to: lastTo, automatic_only: true, compact: true }) })
   if (!analysis) return <Empty>Chưa tải được dữ liệu phân tích sản phẩm.</Empty>
   const old = previous.data?.productAnalysis
   const prior = groupDays(old?.trend ?? [], lastFrom, lastTo, unit, data.from)

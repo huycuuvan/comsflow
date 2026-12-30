@@ -16,16 +16,15 @@ def _allocate(total, weights):
     return values
 
 
-def analyze(details, report, allocation):
-    days = {d["date"]: d for d in report["daily"]}
-    rate = 1 - report["assumptions"]["returnRate"]
+def group(details, days=None, rate=1):
+    """Order lines per product code. ``days`` (date -> daily row) leaves out days that are absent or typed in by hand."""
     groups = defaultdict(list)
     order_codes = defaultdict(set)
     orders_by_day = defaultdict(set)
     seen = set()
     for line in sorted(details, key=lambda row: row["date"]):
-        day = days.get(line["date"])
-        if not day or day["source"] == "manual" or not line["isActive"]:
+        day = days.get(line["date"]) if days is not None else {}
+        if day is None or day.get("source") == "manual" or not line["isActive"]:
             continue
         code = line["family"]
         if not code or code == "UNKNOWN":
@@ -42,16 +41,49 @@ def analyze(details, report, allocation):
                 orders_by_day[line["date"]].add(line["order"])
                 seen.add(line["order"])
 
+    codes = {}
+    for code, lines in groups.items():
+        ids = {r["order"] for r in lines if r["order"] and r.get("sold", True)}
+        codes[code] = {**{key: sum(r[key] for r in lines) for key in ("revenue", "settle", "cogs", "qty")},
+                       "orders": len(ids), "share": sum(1 / len(order_codes[oid]) for oid in ids), "lines": lines}
+    return {"codes": codes, "day_orders": {day: len(ids) for day, ids in orders_by_day.items()}, "orders": len(order_codes)}
+
+
+def merge(parts):
+    """Groups of single days added up to the period. An order belongs to one day, so counts add."""
+    codes, day_orders, orders = {}, {}, 0
+    for part in parts:
+        for code, found in part["codes"].items():
+            total = codes.setdefault(code, {"revenue": 0, "settle": 0, "cogs": 0, "qty": 0, "orders": 0, "share": 0,
+                                            "lines": []})
+            for key in total:
+                total[key] += found.get("lines", []) if key == "lines" else found[key]
+        day_orders.update(part["day_orders"])
+        orders += part["orders"]
+    return {"codes": codes, "day_orders": day_orders, "orders": orders}
+
+
+def analyze(details, report, allocation):
+    days = {d["date"]: d for d in report["daily"]}
+    return finalize(group(details, days, 1 - report["assumptions"]["returnRate"]), report, allocation)
+
+
+def finalize(grouped, report, allocation):
+    days = {d["date"]: d for d in report["daily"]}
+    groups = dict(grouped["codes"])
     manual_orders = 0
     manual = "Nhập tay · chưa tách mã"
+    typed = []
     for d in days.values():
         if d["source"] == "manual":
             manual_orders += d["orderCount"]
-            groups[manual].append({"date": d["date"], "sku": "", "order": "", "qty": None, "revenue": d["gmvAfter"],
-                                   "settle": d["settleAfter"], "cogs": d["cogsAfter"]})
+            typed.append({"date": d["date"], "sku": "", "order": "", "qty": None, "revenue": d["gmvAfter"],
+                          "settle": d["settleAfter"], "cogs": d["cogsAfter"]})
+    if typed:
+        groups[manual] = {**{key: sum(r[key] for r in typed) for key in ("revenue", "settle", "cogs")}, "lines": typed}
 
     codes = sorted(groups)
-    weights = [sum(row["revenue"] for row in groups[code]) for code in codes]
+    weights = [groups[code]["revenue"] for code in codes]
     auto_weights = [v if code != manual else 0 for v, code in zip(weights, codes)]
     total = report["total"]
     manual_ads = sum(d["adsActual"] for d in days.values() if d["source"] == "manual")
@@ -72,24 +104,23 @@ def analyze(details, report, allocation):
 
     products = []
     for i, code in enumerate(codes):
-        lines = groups[code]
-        ids = {r["order"] for r in lines if r["order"] and r.get("sold", True)}
-        count = manual_orders if code == manual else len(ids)
-        share = count if code == manual else sum(1 / len(order_codes[oid]) for oid in ids)
+        found = groups[code]
+        count = manual_orders if code == manual else found["orders"]
+        share = count if code == manual else found["share"]
         revenue = weights[i]
-        settle = sum(r["settle"] for r in lines)
-        cogs = sum(r["cogs"] for r in lines)
+        settle = found["settle"]
+        cogs = found["cogs"]
         profit = settle - cogs - ads[i] - operations[i] - taxes[i] if ready else None
         products.append({"code": code, "manual": code == manual, "revenue": revenue, "fees": revenue - settle,
-                         "orders": count, "orderShare": share, "qty": None if code == manual else sum(r["qty"] for r in lines),
+                         "orders": count, "orderShare": share, "qty": None if code == manual else found["qty"],
                          "cogs": None if missing_cost else cogs, "ads": None if missing_ads else ads[i],
-                         "ops": None if pending else operations[i], "profit": profit, "tax": taxes[i], "lines": lines})
+                         "ops": None if pending else operations[i], "profit": profit, "tax": taxes[i], "lines": found.get("lines", [])})
 
     # Period charges are apportioned across dates for the trend, not deducted a second time.
     daily = list(days.values())
     day_extra = _allocate(extra, [d["gmvAfter"] for d in daily])
-    trend = [{"date": d["date"], "revenue": d["gmvAfter"], "orders": d["orderCount"] if d["source"] == "manual" else len(orders_by_day[d["date"]]),
+    trend = [{"date": d["date"], "revenue": d["gmvAfter"], "orders": d["orderCount"] if d["source"] == "manual" else grouped["day_orders"].get(d["date"], 0),
               "profit": d.get("profitAfter", d["settleAfter"] - d["cogsAfter"] - d["adsActual"] - d["ops"]) - day_extra[i] if ready else None}
              for i, d in enumerate(daily)]
-    return {"products": products, "trend": trend, "orders": len(order_codes) + manual_orders,
+    return {"products": products, "trend": trend, "orders": grouped["orders"] + manual_orders,
             "ready": ready, "pending": pending, "expenses": [x for x in allocation["lines"] if x["channel"] == "tiktok"]}
