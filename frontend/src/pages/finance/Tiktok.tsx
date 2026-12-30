@@ -5,6 +5,7 @@ import CostDashboard from '../../components/finance/CostDashboard'
 import OrderDashboard from '../../components/finance/OrderDashboard'
 import ReturnDashboard from '../../components/finance/ReturnDashboard'
 import FinanceDashboard, { type QuickReport } from '../../components/finance/FinanceDashboard'
+import ThroughNotice from '../../components/finance/ThroughNotice'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -88,6 +89,7 @@ function TiktokReportView() {
           <Link to="/finance/settings" className="font-medium underline">Kiểm tra nguồn ADS</Link>
         </Notice>
       )}
+      {r && period && r.through && <div className="mb-4"><ThroughNotice through={r.through} /></div>}
       {r && period && r.api && r.api.issues.length > 0 && (
         <div className="mb-4"><Notice tone="warning">{r.api.issues.join(' ')}</Notice></div>
       )}

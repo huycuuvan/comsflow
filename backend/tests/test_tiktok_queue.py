@@ -311,3 +311,36 @@ def test_the_settlement_window_reads_only_what_was_saved(client, auth, db_sessio
     assert saved["missing_days"] == 0 and saved["pending"] == {"count": 0, "settlement": 0} and saved["synced_at"]
     detail = client.get("/api/pnl/tiktok/costs/statements/31", headers=auth, params={"shop_id": "7", "detail": True})
     assert detail.json()["transactions"][0]["order_id"] == "101" and shop.calls == []
+
+
+def day_ago(n):
+    return (datetime.now(tt.VN_TZ).date() - timedelta(days=n)).isoformat()
+
+
+def test_a_day_not_synced_yet_does_not_blank_the_period(client, auth, db_session, shop):
+    shop.orders.append(order("201", day_ago(1)))
+    run_job(client, auth, db_session, date_from=day_ago(2), date_to=day_ago(1))
+    made = client.get("/api/pnl/tiktok", headers=auth, params=period(day_ago(2), day_ago(0), automatic_only=True)).json()
+    assert made["through"] == day_ago(1) and made["to"] == day_ago(1)
+    assert not any("Chưa đủ dữ liệu" in issue for issue in made["api"]["issues"]) and made["missing_days"] == []
+    home = client.get("/api/pnl/overview", headers=auth, params=period(day_ago(2), day_ago(0))).json()
+    assert home["reports"]["tiktok"]["through"] == day_ago(1)
+    stats = client.get("/api/pnl/tiktok/orders/stats", headers=auth, params=period(day_ago(2), day_ago(0)))
+    assert stats.is_success, stats.text
+    assert stats.json()["through"] == day_ago(1) and [o["id"] for o in stats.json()["orders"]] == ["201"]
+    # A gap older than the latest days still shows no total.
+    old = client.get("/api/pnl/tiktok/orders/stats", headers=auth, params=period(day_ago(6), day_ago(0)))
+    assert old.status_code == 422
+
+
+def test_the_server_syncs_once_a_day_up_to_yesterday(client, auth, db_session, shop):
+    run_job(client, auth, db_session, date_from=day_ago(3), date_to=day_ago(2))
+    morning = datetime.now(tt.VN_TZ).replace(hour=7)
+    with db_session() as db:
+        assert tiktok_queue.auto_sync(db, morning.replace(hour=5)) == 0
+        assert tiktok_queue.auto_sync(db, morning) == 1
+        assert tiktok_queue.auto_sync(db, morning) == 0
+    job = client.get(JOB, headers=auth).json()
+    assert job["from"] == day_ago(3) and job["to"] == day_ago(1) and job["total"] > 0
+    tiktok_queue.drain(db_session)
+    assert client.get(JOB, headers=auth).json()["status"] == "done"

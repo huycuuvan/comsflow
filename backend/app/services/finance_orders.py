@@ -104,6 +104,7 @@ def stats(db: Session, ws: UUID, date_from: str, date_to: str):
 def _saved_stats(db: Session, ws: UUID, linked: list[dict], first: str, last: str, since: str, cutoff: int | None) -> dict:
     """The same statistics from the synced days. A period with a day never read shows no total at all."""
     ids = [s["shop_id"] for s in linked]
+    end, last = last, store.read_through(db, ws, ids, (store.ORDERS,), first, last)
     require_synced(db, ws, ids, first, last)
     compare = since != first and not store.missing_days(db, ws, ids, store.ORDERS, since, since)
     start = since if compare else first
@@ -111,7 +112,8 @@ def _saved_stats(db: Session, ws: UUID, linked: list[dict], first: str, last: st
               "orders": store.api_orders(db, ws, sid, start, last, cutoff=cutoff if compare else None)} for sid in ids]
     stats = tiktok_orders.placed_orders(shops, tiktok_shops.product_codes(db, ws), finance.build_resolver(db, ws))
     read_at = store.oldest_read(db, ws, ids, store.ORDERS, first, last)
-    return {**stats, "compare": compare, "at": read_at.astimezone(tiktoday.VN_TZ).strftime("%H:%M %d/%m"), "saved": True}
+    return {**stats, "compare": compare, "at": read_at.astimezone(tiktoday.VN_TZ).strftime("%H:%M %d/%m"), "saved": True,
+            **({"through": last} if last != end else {})}
 
 
 def require_synced(db: Session, ws: UUID, shop_ids: list[str], first: str, last: str) -> None:

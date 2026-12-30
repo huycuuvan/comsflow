@@ -81,7 +81,7 @@ def overview(date_from: str, date_to: str, channels: str | None = None, detail: 
     finance.hide_incomplete_totals(res)
     for k, report in res["reports"].items():
         item = slim(report)
-        res["reports"][k] = item if detail else {"daily": item["daily"], "warnings": item["warnings"]}
+        res["reports"][k] = item if detail else {key: item[key] for key in ("daily", "warnings", "through") if key in item}
     return res
 
 

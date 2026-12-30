@@ -15,9 +15,11 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from .. import models as m
+from ..core.config import get_settings
 from ..core.deps import Ctx, audit
 from ..engines.common import date_range
-from ..models_tiktok import TikTokSyncJob, TikTokSyncTask
+from ..models_tiktok import TikTokSyncDay, TikTokSyncJob, TikTokSyncTask
 from . import finance_tiktok_sync as sync_service, tiktok_sales, tiktok_shops, tiktok_store as store, tiktoday as tt
 
 log = logging.getLogger(__name__)
@@ -28,6 +30,9 @@ WORKERS = 4
 REQUESTS_PER_SECOND = 6  # TikToday allows 10; the rest is left for the screens that read it directly
 MAX_ATTEMPTS = 5
 RETRY_SECONDS = 30
+# The server syncs by itself once a day, from this hour (Vietnam), up to the end of yesterday.
+AUTO_HOUR = 6
+AUTO_CHECK_SECONDS = 600
 LEASE = timedelta(minutes=30)
 
 
@@ -81,7 +86,7 @@ def _running(db: Session, ws) -> TikTokSyncJob | None:
     return db.scalar(select(TikTokSyncJob).where(TikTokSyncJob.workspace_id == ws, TikTokSyncJob.status == "running"))
 
 
-def start(db: Session, ctx: Ctx, date_from: str, date_to: str, *, refresh: bool = False) -> dict:
+def start(db: Session, ctx: Ctx, date_from: str, date_to: str, *, refresh: bool = False, auto: bool = False) -> dict:
     """Queue the days of a period. Without ``refresh`` a day already final is not read again."""
     ws = ctx.workspace_id
     days = sync_service._days(date_from, date_to)
@@ -113,7 +118,8 @@ def start(db: Session, ctx: Ctx, date_from: str, date_to: str, *, refresh: bool 
     if not tasks:
         job.status, job.finished_at = "done", _now()
     audit(db, ctx, "tiktok.finance_sync_start", "tiktok", str(job.id),
-          {"from": days[0], "to": days[-1], "shops": len(shops), "tasks": len(tasks), "refresh": refresh})
+          {"from": days[0], "to": days[-1], "shops": len(shops), "tasks": len(tasks), "refresh": refresh,
+           **({"auto": True} if auto else {})})
     db.commit()
     return view(db, job)
 
@@ -146,6 +152,56 @@ def resume(db: Session, ctx: Ctx) -> dict:
     audit(db, ctx, "tiktok.finance_sync_resume", "tiktok", str(job.id), {})
     db.commit()
     return view(db, job)
+
+
+# ---------------------------------------------------------------- the daily sync
+
+def auto_sync(db: Session, now: datetime) -> int:
+    """Start the day's sync of every workspace that has synced before. Returns the number of jobs started.
+
+    A workspace is left alone once any job covering yesterday was made today, so a failed or cancelled one is not
+    started again. It reads from the 1st of the month before (never further back than what was once synced): days
+    already final are skipped by ``start``."""
+    now = now.astimezone(tt.VN_TZ)
+    if now.hour < AUTO_HOUR:
+        return 0
+    yesterday = now.date() - timedelta(days=1)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    month_before = (yesterday.replace(day=1) - timedelta(days=1)).replace(day=1)
+    started = 0
+    known = db.execute(select(TikTokSyncDay.workspace_id, func.min(TikTokSyncDay.day))
+                       .group_by(TikTokSyncDay.workspace_id)).all()
+    for ws, earliest in known:
+        first = max(earliest, month_before)
+        if first > yesterday or _running(db, ws) or db.scalar(select(TikTokSyncJob.id).where(
+                TikTokSyncJob.workspace_id == ws, TikTokSyncJob.created_at >= midnight,
+                TikTokSyncJob.date_to >= yesterday).limit(1)):
+            continue
+        # In the name of whoever synced last, as long as they may still do it.
+        member = db.scalar(select(m.Member).outerjoin(
+            TikTokSyncJob, (TikTokSyncJob.created_by == m.Member.user_id) & (TikTokSyncJob.workspace_id == ws))
+            .where(m.Member.workspace_id == ws, m.Member.role.in_(m.FINANCE_ROLES))
+            .order_by(TikTokSyncJob.created_at.desc().nulls_last()).limit(1))
+        if member is None:
+            continue
+        ctx = Ctx(user=db.get(m.User, member.user_id), workspace_id=ws, role=member.role)
+        try:
+            start(db, ctx, first.isoformat(), yesterday.isoformat(), auto=True)
+            started += 1
+        except HTTPException as exc:  # e.g. a shop lost its link: tried again at the next check
+            db.rollback()
+            log.info("TikTok daily sync not started: %s", exc.detail)
+    return started
+
+
+def _schedule(sessions, stop: threading.Event) -> None:
+    while not stop.wait(AUTO_CHECK_SECONDS):
+        try:
+            if get_settings().tiktoday_api_key:
+                with sessions() as db:
+                    auto_sync(db, _now())
+        except Exception:  # noqa: BLE001  try again at the next check
+            log.exception("TikTok daily sync")
 
 
 # ---------------------------------------------------------------- the workers
@@ -312,4 +368,5 @@ def start_workers(sessions) -> threading.Event:
     stop = threading.Event()
     for n in range(WORKERS):
         threading.Thread(target=_work, args=(sessions, stop), name=f"tiktok-sync-{n}", daemon=True).start()
+    threading.Thread(target=_schedule, args=(sessions, stop), name="tiktok-sync-daily", daemon=True).start()
     return stop

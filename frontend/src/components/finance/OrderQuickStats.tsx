@@ -1,3 +1,4 @@
+import ThroughNotice from './ThroughNotice'
 import { useQuery } from '@tanstack/react-query'
 import { Boxes, Clock3, Package, RefreshCw, Shirt, ShoppingBag } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -72,6 +73,7 @@ export default function OrderQuickStats({ from, to, area }: { from: string; to: 
       </div>
     </div>
     <SyncProgress />
+    <ThroughNotice through={data.through} />
     {!!data.disconnected && <Notice tone="warning">Có {data.disconnected} shop mất liên kết, chưa được tính vào thống kê.</Notice>}
     <Totals data={data} />
     {!data.shops.length ? <Card title={area ? 'Phân bổ đơn theo miền và tỉnh thành' : 'Sản phẩm bán chạy'}>
