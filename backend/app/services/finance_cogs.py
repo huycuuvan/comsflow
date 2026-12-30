@@ -11,14 +11,16 @@ from ..core.deps import audit
 from ..engines import cogs_analysis as cogs
 from ..engines.common import norm
 from ..engines.variant_cost import make_cost_map, make_resolver
-from . import finance, finance_cache, finance_tiktok_sync
+from . import finance, finance_cache, finance_tiktok_sync, tiktok_store
 
 
 def _synced(db, ws, start, end, settings, resolve):
     """(order lines of the synced TikTok days, whether a day of the period was never synced), or None when the period is
     read from the uploaded files. A period with a gap has no lines. Kept until data changes: a month takes seconds."""
     def build():
-        parsed = finance_tiktok_sync.dashboard(db, ws, start, end, resolve, finance.tiktok_assumptions(settings))
+        shops = finance_tiktok_sync.active_shops(db, ws)
+        through = tiktok_store.read_through(db, ws, shops, (tiktok_store.ORDERS, tiktok_store.BILLS), start, end)
+        parsed = finance_tiktok_sync.dashboard(db, ws, start, through, resolve, finance.tiktok_assumptions(settings))
         if parsed is None:
             return None
         # Cancelled orders sold nothing and cost nothing.
@@ -26,7 +28,7 @@ def _synced(db, ws, start, end, settings, resolve):
         lines = [(d["date"], d["lookup"], d["sku"], d["lineQty"], d["gmv"], d.get("factor", 1))
                  for d in parsed["detail"] if not d.get("cancelled")]
         # ``issues`` of an empty result means the period could not be read at all.
-        return lines, bool(parsed["api"]["issues"]) and not parsed["detail"]
+        return lines, bool(parsed["api"]["issues"]) and not parsed["detail"], through if through != end else None
     return finance_cache.remember(db, ("cogs-lines", ws, start, end), build)
 
 
@@ -69,8 +71,11 @@ def report(db, ws, start, end):
                                      cost=None if any(r["reason"] for r in subset) else sum(r["cost"] for r in subset)))
     rows = period(start, end)
     synced = _synced(db, ws, start, end, settings, resolver)
-    notice = ("Kỳ này còn ngày chưa đồng bộ TikTok Shop nên chưa tính giá vốn kênh này. Vào TikTok Shop, bấm Đồng bộ API."
-              if synced and synced[1] else None)
+    notice = None
+    if synced and synced[1]:
+        notice = "Kỳ này còn ngày chưa đồng bộ TikTok Shop nên chưa tính giá vốn kênh này. Vào TikTok Shop, bấm Đồng bộ API."
+    elif synced and synced[2]:
+        notice = f"Giá vốn TikTok Shop tính đến {date.fromisoformat(synced[2]):%d/%m/%Y}. Các ngày sau chưa đồng bộ."
     return dict(rows=rows, previous=previous, previousFrom=previous_from, previousTo=previous_to,
                 days=days, start=start, end=end, notice=notice)
 

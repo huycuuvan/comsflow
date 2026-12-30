@@ -38,7 +38,7 @@ export interface Overview {
   total: Record<string, number>
   expense_allocation: ExpenseAllocation
   all_ready: boolean
-  reports: Record<string, { daily: Record<string, number | string>[]; warnings: string[] }>
+  reports: Record<string, { daily: Record<string, number | string>[]; warnings: string[]; through?: string }>
 }
 
 export interface Alert { severity: 'info' | 'warning' | 'danger'; channel: string; code: string; message: string }

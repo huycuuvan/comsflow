@@ -14,6 +14,7 @@ import ReturnInsights from './ReturnInsights'
 import ReturnDetailDrawer, { ReturnList } from './ReturnDetailDrawer'
 import { isRefund, refundSourceMissing, type Basis, type Detail, type Report } from './ReturnTypes'
 import { SyncButton, SyncProgress } from './TikTokSyncJob'
+import ThroughNotice from './ThroughNotice'
 
 const tabs = [
   ['overview', 'Tổng quan', ChartNoAxesCombined], ['refunds', 'Trả hàng / Hoàn tiền', PackageOpen],
@@ -35,6 +36,7 @@ function Results({ report, tab, shop }: { report: Report; tab: string; shop: str
     || r.lines.some(l => l.matchIssue) || (r.paid && r.refund == null) || !r.order)
   const fallback = all.filter(r => r.fallback)
   return <>
+    <ThroughNotice through={data.through} />
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-500">
       <span className="font-medium text-ink-700">{fmtDate(data.from)} – {fmtDate(data.to)} · {data.at} giờ Việt Nam</span>
       <span>TikToday · {shops.filter(s => s.ok).length}/{shops.length} shop</span>

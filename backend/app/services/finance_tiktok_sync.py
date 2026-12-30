@@ -28,6 +28,10 @@ def _shops(db, ws):
     return {s["shop_id"]: s for s in tiktok_shops.active(db, ws)}
 
 
+def active_shops(db, ws):
+    return list(_shops(db, ws))
+
+
 def report(db, ws, start, end, *, detail=False):
     if detail and start != end:
         raise HTTPException(422, "Chọn một ngày để xem từng đơn.")

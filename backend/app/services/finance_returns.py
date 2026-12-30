@@ -88,6 +88,12 @@ def report(db: Session, ctx: Ctx, date_from: str, date_to: str, basis: str):
     if start.date() > last or (last - start.date()).days >= 31 or start.date() == date.min:
         raise HTTPException(422, "Chọn tối đa 31 ngày, từ hôm nay trở về trước.")
     date_to = last.isoformat()
+    through = None
+    if basis == "placed" and store.has_data(db, ws):
+        linked = [s["shop_id"] for s in tiktok_shops.active(db, ws) if s["linked"]]
+        cut = store.read_through(db, ws, linked, (store.ORDERS,), date_from, date_to)
+        if cut != date_to:
+            date_to = through = cut
     until = min(now + timedelta(seconds=1), start + timedelta(days=(last - start.date()).days + 1))
     # A request for a sale placed in the period may have arrived later.
     records = returns_v25_report.case_rows(db, ws, date_from, now.date().isoformat() if basis == "placed" else date_to,
@@ -130,4 +136,5 @@ def report(db: Session, ctx: Ctx, date_from: str, date_to: str, basis: str):
         cases.extend(_details(db, ctx, records[i:i + 5000], now.date()))
     report = engine.combine(shops, cases, date_from, date_to, basis)
     report["missingDates"] += returns_v25_report.undated_count(db, ws, "tiktok")
-    return {**report, "at": now.strftime("%H:%M"), "from": date_from, "to": date_to, "basis": basis}
+    return {**report, "at": now.strftime("%H:%M"), "from": date_from, "to": date_to, "basis": basis,
+            **({"through": through} if through else {})}

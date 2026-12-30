@@ -19,7 +19,7 @@ export type Entry = {
 export type ProductBase = { code: string; color: string; size: string; delivered: number }
 export type HistoryItem = { order: string; day: string; codes: string[]; delivered: boolean }
 export type Shop = { id: string; name: string; ok: boolean; issue?: string; totals: Partial<Record<Dimension, Record<string, number>>>; productBases?: ProductBase[] }
-export type Report = { from: string; to: string; basis: Basis; at: string; missingDates: number; shops: Shop[]; rows: Entry[]; customers?: { ref: number; history: HistoryItem[] }[] }
+export type Report = { from: string; to: string; basis: Basis; at: string; through?: string; missingDates: number; shops: Shop[]; rows: Entry[]; customers?: { ref: number; history: HistoryItem[] }[] }
 export type Detail = { title: string; rows: Entry[]; history?: HistoryItem[] }
 export type View = { data: Report; rows: Entry[]; open: (detail: Detail) => void }
 export const colors = ['#10786e', '#f38741', '#6077bc', '#ce5566', '#51b5ac', '#9aa8bc']

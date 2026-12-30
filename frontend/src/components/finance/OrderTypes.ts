@@ -82,6 +82,7 @@ export interface OrderStats {
   disconnected: number
   at: string
   saved?: boolean
+  through?: string
   compare: boolean
   today: boolean
   products: SaleProduct[]

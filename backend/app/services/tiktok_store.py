@@ -223,6 +223,28 @@ def missing_days(db: Session, ws: UUID, shops, kind: str, first: str, last: str)
     return [day for day in date_range(first, last) if any((shop, day) not in done for shop in shops)]
 
 
+# A period may end with this many of the latest days (today included) not synced yet and still show its figures.
+RECENT_DAYS = 3
+
+
+def read_through(db: Session, ws: UUID, shops, kinds, first: str, last: str) -> str:
+    """The day a report of [first, last] can be given up to: ``last`` itself, or the day before the latest days that are
+    not synced yet. An older day, or a gap inside the period, leaves ``last`` as it is, so no total is shown for it."""
+    today = datetime.now(tt.VN_TZ).date()
+    upto = min(last, today.isoformat())
+    shops = list(shops)
+    if first > upto or not shops:
+        return last
+    days = date_range(first, upto)
+    missing = {day for kind in kinds for day in missing_days(db, ws, shops, kind, days[0], days[-1])}
+    if not missing:
+        return last
+    cut = days.index(min(missing))
+    if cut == 0 or days[cut] < (today - timedelta(days=RECENT_DAYS - 1)).isoformat() or set(days[cut:]) != missing:
+        return last
+    return days[cut - 1]
+
+
 def open_orders(db: Session, ws: UUID, shop: str, first: str, last: str) -> int:
     """Orders that should still be paid and have neither a statement nor an estimate."""
     paid = exists().where(TikTokTransaction.workspace_id == ws, TikTokTransaction.shop_id == shop,

@@ -117,6 +117,7 @@ function Statements() {
 
 export type QuickReport = DetailedReport & {
   feeLedger?: FeeEntry[]
+  through?: string
   api?: { settled: number; estimated: number; reserve: number; cancelled?: number; returned?: number; allocated?: boolean; alerts: Alert[]; issues: string[]; at: string | null }
 }
 

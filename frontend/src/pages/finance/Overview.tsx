@@ -1,3 +1,4 @@
+import ThroughNotice from '../../components/finance/ThroughNotice'
 import ThresholdNotices from '../../components/finance/ThresholdNotices'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -66,6 +67,7 @@ export default function OverviewPage() {
           </a>
         </div>}
         {previous.isError && <ErrorBox error={previous.error} onRetry={() => previous.refetch()} />}
+        <ThroughNotice through={data.reports.tiktok?.through} />
         {!compare && <>
           <OverviewSummary total={total} before={hasData(old) ? before : undefined} available={hasData(data)} scope={scope} to={to} ready={ready} />
           <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(310px,1fr)]">

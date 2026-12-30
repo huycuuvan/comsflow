@@ -19,7 +19,7 @@ from ..engines import tiktok as tiktok_engine
 from ..engines import tiktok_costs, tiktok_product
 from ..engines.common import date_range
 from ..engines.variant_cost import make_cost_map, make_resolver
-from . import finance_cache
+from . import finance_cache, tiktok_store
 
 DEFAULT_SETTINGS: dict[str, dict[str, Any]] = {
     "tiktok": {"returnRate": 5, "opsRate": 0, "adsVat": 0, "adsTotal": 0, "allocation": "gmv", "taxPolicyScope": "auto",
@@ -105,9 +105,14 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
     s = settings or get_settings(db, ws)
     a = tiktok_assumptions(s)
     resolver = resolver or build_resolver(db, ws)
-    parsed = None
+    parsed = through = None
     if automatic_only and (fee_detail or synced):
         from . import finance_tiktok_sync
+        # A day just begun must not blank the whole month: stop at the last synced day and say so.
+        shops = finance_tiktok_sync.active_shops(db, ws)
+        cut = tiktok_store.read_through(db, ws, shops, (tiktok_store.ORDERS, tiktok_store.BILLS), d_from, d_to)
+        if cut != d_to:
+            d_to = through = cut
         parsed = finance_tiktok_sync.dashboard(db, ws, d_from, d_to, resolver, a)
     if parsed is None:
         rows = _facts(db, ws, "tiktokRows", d_from, d_to)
@@ -165,6 +170,8 @@ def tiktok_report(db: Session, ws: uuid.UUID, d_from: str, d_to: str, settings: 
             "quality": {"ready": not warnings, "missing_days": len(missing_days), "ads_missing": ads_missing,
                         "missing_ads_days": missing_ads_days, "missing_ads_by_source": gaps,
                         "cost_warnings": len(parsed["warnings"])}}
+    if through:
+        report["through"] = through
     if "api" in parsed:
         report["api"] = parsed["api"]
         warnings[:0] = parsed["api"]["issues"]
